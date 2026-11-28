@@ -1,8 +1,10 @@
 [
   { "preset": "agent-rules" },
   {
-    // A deliberate constant limit: `baseline raise` refuses auto rules, and the
-    // pre-existing unverified-commit count is a recorded fact, not a paydown.
+    // Constant ceiling over a tagged window: the five legacy commits without
+    // a `Verify:` footer are the drift we still count; every commit since
+    // 2026-10-02 carries one. The tag `2026-09-19` is the documented `since`
+    // epoch — no history rewrite, and a new unverified commit breaks the gate.
     "rules": {
       "unverified-commits": {
         "class": "a commit with no verification evidence",
@@ -10,8 +12,8 @@
         "unit": "commits without a `Verify:` footer",
         "direction": "ceiling",
         "baseline": "fixed",
-        "description": "counts the commits of the history whose message has no `Verify:` line; a project with tagged releases narrows the window with `since`",
-        "count": { "agent_rule": "unverified-commits" }
+        "description": "counts the commits in the `since` window whose message has no `Verify:` line; the tag `2026-09-19` starts the window at the last five legacy commits",
+        "count": { "agent_rule": "unverified-commits", "since": "2026-09-19" }
       }
     }
   },
