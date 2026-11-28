@@ -13,11 +13,25 @@
  * Tier-Modellen (z.B. „(≤ 272K tokens)“) bleibt der Zusatz erhalten.
  */
 
+/**
+ * Struktur der Katalog-Preise (USD pro 1M Tokens). Kompatibel zu
+ * `@opencode-ai/models` `ModelCost` — dort sind `input`/`output` Pflichtfelder,
+ * hier bewusst optional, damit auch unvollständige Katalogeinträge nutzbar sind.
+ */
+export interface LookupCost {
+  input?: number | null;
+  output?: number | null;
+  reasoning?: number | null;
+  cache_read?: number | null;
+  cache_write?: number | null;
+}
+
 export interface LookupModel {
   id: string;
   name?: string;
   family?: string | null;
   limit?: { context?: number | null } | null;
+  cost?: LookupCost;
 }
 
 /** Strukturell kompatibel zu @opencode-ai/models `ProviderMap`. */

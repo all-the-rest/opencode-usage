@@ -13,6 +13,7 @@
     "watch": "tsx scripts/watch.ts",
     "prune-source": "tsx scripts/prune-source.ts",
     "test:prune": "tsx scripts/test-prune.ts",
+    "test:pricing": "tsx scripts/test-catalog-pricing.ts",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "start": "tsx server/index.ts",

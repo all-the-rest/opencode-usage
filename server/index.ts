@@ -27,6 +27,7 @@ import {
   refreshLiveCatalog,
   startCatalogRefresh,
   catalogStatus,
+  referenceCostFor,
 } from "./metadata";
 import {
   getShareData,
@@ -188,6 +189,42 @@ app.get("/api/stats/summary", (c) =>
     const cacheRead = num(row?.cacheReadTokens);
     const cacheWrite = num(row?.cacheWriteTokens);
 
+    // Referenzpreis-Schätzung: gleiche Projekt-/Zeitraum-Filter wie die
+    // eigentliche Summary, aber grouping nach (provider_id, model_id), weil
+    // Listenpreise modellspezifisch sind. Additiv — `totalCost` bleibt unberührt.
+    const costGroups = db
+      .prepare(
+        `SELECT m.provider_id AS provider_id, m.model_id AS model_id,
+                SUM(m.tokens_input) AS inputTokens,
+                SUM(m.tokens_output) AS outputTokens,
+                SUM(m.tokens_reasoning) AS reasoningTokens,
+                SUM(m.cache_read) AS cacheReadTokens,
+                SUM(m.cache_write) AS cacheWriteTokens
+          FROM messages m
+          ${sql ? "JOIN sessions_agg s ON s.session_id = m.session_id" : ""}
+          WHERE 1=1${sql}${rangeSql}
+          GROUP BY m.provider_id, m.model_id`,
+      )
+      .all(...params, ...rangeParams) as Array<{
+      provider_id: string;
+      model_id: string;
+      inputTokens: number;
+      outputTokens: number;
+      reasoningTokens: number;
+      cacheReadTokens: number;
+      cacheWriteTokens: number;
+    }>;
+    let referenceCost = 0;
+    for (const g of costGroups) {
+      referenceCost += referenceCostFor(g.provider_id, g.model_id, {
+        inputTokens: num(g.inputTokens),
+        outputTokens: num(g.outputTokens),
+        reasoningTokens: num(g.reasoningTokens),
+        cacheReadTokens: num(g.cacheReadTokens),
+        cacheWriteTokens: num(g.cacheWriteTokens),
+      });
+    }
+
     const summary: Summary = {
       // Menschliche Entscheidung (2026-08-21): Gesamt-Tokens inkl. Cache Read,
       // konsistent mit Token-Zeitverlauf/-Tooltip.
@@ -198,6 +235,8 @@ app.get("/api/stats/summary", (c) =>
       cacheReadTokens: cacheRead,
       cacheWriteTokens: cacheWrite,
       totalCost: num(row?.totalCost),
+      // Listenpreis-Schätzung, nie abgerechnet; 0 = kein Listenpreis verfügbar.
+      referenceCost,
       sessionCount: num(row?.sessionCount),
       messageCount: num(row?.messageCount),
       avgCacheHitRatio: cacheHitRatio(input, cacheRead, cacheWrite),
@@ -294,6 +333,19 @@ app.get("/api/stats/timeseries", (c) =>
       const period = bucketDay(r.day, granularity);
       const key = groupKeyValue(r, groupBy);
       const id = period + "\u0000" + key;
+      // Pro Daily-Agg-Row (und damit pro Provider/Modell) aus dem Token-Mix
+      // schätzen, erst danach in den Zeitbucket zusammenfassen.
+      const rowReferenceCost = referenceCostFor(
+        r.provider_id,
+        r.model_id,
+        {
+          inputTokens: r.input_tokens,
+          outputTokens: r.output_tokens,
+          reasoningTokens: r.reasoning_tokens,
+          cacheReadTokens: r.cache_read,
+          cacheWriteTokens: r.cache_write,
+        },
+      );
       const existing = acc.get(id);
       if (existing) {
         existing.msgCount += r.msg_count;
@@ -303,6 +355,7 @@ app.get("/api/stats/timeseries", (c) =>
         existing.cacheReadTokens += r.cache_read;
         existing.cacheWriteTokens += r.cache_write;
         existing.cost += r.cost;
+        existing.referenceCost += rowReferenceCost;
       } else {
         acc.set(id, {
           day: period,
@@ -314,6 +367,7 @@ app.get("/api/stats/timeseries", (c) =>
           cacheReadTokens: r.cache_read,
           cacheWriteTokens: r.cache_write,
           cost: r.cost,
+          referenceCost: rowReferenceCost,
         });
       }
     }
@@ -384,6 +438,7 @@ function zeroPoint(day: string, key: string): TimeseriesPoint {
     cacheReadTokens: 0,
     cacheWriteTokens: 0,
     cost: 0,
+    referenceCost: 0,
   };
 }
 
@@ -528,6 +583,14 @@ app.get("/api/stats/models", (c) =>
         cacheReadTokens: r.cacheReadTokens,
         cacheWriteTokens: r.cacheWriteTokens,
         cost: r.cost,
+        // Listenpreis-Schätzung (nie abgerechnet) aus dem Token-Mix dieses Modells.
+        referenceCost: referenceCostFor(r.provider_id, r.model_id, {
+          inputTokens: r.inputTokens,
+          outputTokens: r.outputTokens,
+          reasoningTokens: r.reasoningTokens,
+          cacheReadTokens: r.cacheReadTokens,
+          cacheWriteTokens: r.cacheWriteTokens,
+        }),
         cacheHitRatio: cacheHitRatio(
           r.inputTokens,
           r.cacheReadTokens,
