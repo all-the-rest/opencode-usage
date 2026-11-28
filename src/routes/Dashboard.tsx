@@ -463,7 +463,11 @@ function SummaryKpis({
   return (
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
       <KpiCard label={t("kpiTotalTokens")} value={formatTokens(s.totalTokens)} />
-      <KpiCard label={t("kpiCost")} value={formatCost(s.totalCost)} />
+      <KpiCard
+        label={t("kpiCost")}
+        value={formatCost(s.totalCost)}
+        hint={t("kpiCostReferenceHint", { value: formatCost(s.referenceCost) })}
+      />
       <KpiCard label={t("kpiSessions")} value={formatInt(s.sessionCount, lang)} />
       <KpiCard label={t("kpiMessages")} value={formatInt(s.messageCount, lang)} />
       <KpiCard
@@ -827,10 +831,20 @@ function CostTrendChart({
         {(() => {
           const pts = api.data?.points ?? [];
           if (pts.length === 0) return <EmptyState />;
-          const byDay = new Map<string, number>();
-          for (const p of pts)
-            byDay.set(p.day, (byDay.get(p.day) ?? 0) + p.cost);
-          const rows = [...byDay.entries()].map(([day, cost]) => ({ day, cost }));
+          // Reale Kosten und Referenzpreis-Schätzung bleiben getrennt — die
+          // zweite Serie ersetzt nie die erste.
+          const byDay = new Map<string, { cost: number; referenceCost: number }>();
+          for (const p of pts) {
+            const row = byDay.get(p.day) ?? { cost: 0, referenceCost: 0 };
+            row.cost += p.cost;
+            row.referenceCost += p.referenceCost;
+            byDay.set(p.day, row);
+          }
+          const rows = [...byDay.entries()].map(([day, v]) => ({
+            day,
+            cost: v.cost,
+            referenceCost: v.referenceCost,
+          }));
           return (
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={rows} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
@@ -847,13 +861,25 @@ function CostTrendChart({
                 width={56}
               />
               <Tooltip
-                formatter={(value) => formatCost(Number(value ?? 0))}
+                formatter={(value, name) =>
+                  `${String(name ?? "")}: ${formatCost(Number(value ?? 0))}`
+                }
                 labelFormatter={(l) => tickFmt(String(l))}
               />
+              <Legend content={<CostTrendLegend />} />
               <Bar
                 dataKey="cost"
                 name={t("kpiCost")}
                 fill="var(--color-primary)"
+                radius={[2, 2, 0, 0]}
+              />
+              <Bar
+                dataKey="referenceCost"
+                name={t("seriesCostReference")}
+                fill="var(--color-secondary)"
+                fillOpacity={0.55}
+                stroke="var(--color-secondary)"
+                strokeDasharray="4 2"
                 radius={[2, 2, 0, 0]}
               />
               </BarChart>
@@ -862,6 +888,38 @@ function CostTrendChart({
         })()}
       </AsyncState>
     </ChartCard>
+  );
+}
+
+/**
+ * Legende des Kostenverlaufs: Realwert vs. Referenzpreis-Schätzung. Eigene
+ * Content-Komponente wie bei den anderen Charts (Recharts 3 rendert
+ * Default-Legenden ohne Abstand und ohne Zeichenerklärung für die
+ * gestrichelte Referenz-Serie).
+ */
+function CostTrendLegend({ payload }: any) {
+  const visible = (payload ?? []).filter((e: any) => e.value != null);
+  if (visible.length === 0) return null;
+  return (
+    <ul className="flex flex-wrap justify-center gap-x-3 gap-y-1 text-xs">
+      {visible.map((e: any) => (
+        <li
+          key={e.dataKey ?? e.value}
+          className="inline-flex items-center gap-1.5"
+        >
+          <span
+            className="inline-block h-2 w-3 rounded-sm"
+            style={{
+              backgroundColor: e.color,
+              ...(e.dataKey === "referenceCost"
+                ? { border: "1px dashed currentColor" }
+                : {}),
+            }}
+          />
+          <span>{e.value}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 

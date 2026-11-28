@@ -11,6 +11,11 @@ export interface Summary {
   cacheReadTokens: number;
   cacheWriteTokens: number;
   totalCost: number;
+  /**
+   * Referenzpreis-Kosten: Listenpreis-Schätzung aus Token-Mix × Katalogpreisen.
+   * Nie abgerechnet; 0 = kein Listenpreis verfügbar. `totalCost` bleibt real.
+   */
+  referenceCost: number;
   sessionCount: number;
   messageCount: number;
   avgCacheHitRatio: number; // weighted: sum(cache_read)/sum(input+cache_read+cache_write)
@@ -28,6 +33,8 @@ export interface TimeseriesPoint {
   cacheReadTokens: number;
   cacheWriteTokens: number;
   cost: number;
+  /** List-price estimate, never billed; 0 = no list price available. */
+  referenceCost: number;
 }
 
 export interface ModelBreakdownRow {
@@ -44,6 +51,8 @@ export interface ModelBreakdownRow {
   cacheReadTokens: number;
   cacheWriteTokens: number;
   cost: number;
+  /** List-price estimate, never billed; 0 = no list price available. */
+  referenceCost: number;
   cacheHitRatio: number;
 }
 

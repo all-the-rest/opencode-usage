@@ -26,6 +26,11 @@ import {
   type ProviderMapLike,
 } from "../src/lib/model-lookup";
 import {
+  referenceCost as computeReferenceCost,
+  referenceRates,
+  type TokenMix,
+} from "../src/lib/catalog-pricing";
+import {
   isStealthModel,
   normalizeModelId,
   STEALTH_MANUFACTURER,
@@ -297,4 +302,20 @@ export function resolveModelMeta(
 export function familyKey(providerId: string, modelId: string): string {
   if (isStealthModel(modelId)) return STEALTH_MANUFACTURER;
   return catalogFamily(providerId, modelId) ?? heuristicFamily(modelId);
+}
+
+/**
+ * Referenzpreis-Kosten (Listenpreis-Schätzung, NIE abgerechnet) für ein
+ * (Provider, Modell)-Paar. Nutzt denselben aktiven Katalog wie Namens- und
+ * Family-Auflösung (live, mit Snapshot-Fallback), damit API und UI dieselbe
+ * Preisquelle sehen. 0 heißt: kein Listenpreis gefunden oder kein Token-Mix —
+ * es werden keine Kosten erfunden. Die echten Kosten bleiben unberührt.
+ */
+export function referenceCostFor(
+  providerId: string,
+  modelId: string,
+  mix: TokenMix,
+): number {
+  const rates = referenceRates(activeProviders, providerId, modelId);
+  return rates ? computeReferenceCost(rates, mix) : 0;
 }

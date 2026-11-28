@@ -42,6 +42,7 @@ export const i18n = {
     kpiPeriod: "Zeitraum",
     kpiFrom: "von {from}",
     kpiTo: "bis {to}",
+    kpiCostReferenceHint: "Referenzpreis (Schätzung, nicht abgerechnet): {value}",
 
     // --- Loading / error states ---
     stateLoading: "Lädt…",
@@ -103,6 +104,7 @@ export const i18n = {
     // --- Charts / dashboard controls ---
     chartTokenTrend: "Token-Zeitverlauf",
     chartCostTrend: "Kostenverlauf",
+    seriesCostReference: "Referenzpreis (Schätzung)",
     granularity: "Auflösung",
     granDay: "Tag",
     granWeek: "Woche",
@@ -163,6 +165,9 @@ export const i18n = {
     colListPrice: "Listenpreis / 1M",
     colEffectivePrice: "Effektiver Preis",
     colTheoPrice: "Theoret. Preis",
+    colRefCost: "Referenzkosten (Schätzung)",
+    refCostFootnote:
+      "Referenzkosten = Listenpreis-Schätzung aus dem Token-Mix, nie abgerechnet. 0 = kein Listenpreis verfügbar.",
     priceInput: "Input",
     priceCacheRead: "Cache-Read",
     priceOutput: "Output",
@@ -261,6 +266,7 @@ export const i18n = {
     kpiPeriod: "Period",
     kpiFrom: "from {from}",
     kpiTo: "to {to}",
+    kpiCostReferenceHint: "Reference price (estimate, not billed): {value}",
 
     // --- Loading / error states ---
     stateLoading: "Loading…",
@@ -322,6 +328,7 @@ export const i18n = {
     // --- Charts / dashboard controls ---
     chartTokenTrend: "Token trend",
     chartCostTrend: "Cost trend",
+    seriesCostReference: "Reference price (estimate)",
     granularity: "Granularity",
     granDay: "Day",
     granWeek: "Week",
@@ -382,6 +389,9 @@ export const i18n = {
     colListPrice: "List price / 1M",
     colEffectivePrice: "Effective price",
     colTheoPrice: "Theoretical price",
+    colRefCost: "Reference cost (estimate)",
+    refCostFootnote:
+      "Reference cost = list-price estimate from token mix, never billed. 0 = no list price available.",
     priceInput: "Input",
     priceCacheRead: "Cache read",
     priceOutput: "Output",

@@ -1074,8 +1074,9 @@ function ModelsPriceAnalysis({
   const totals = useMemo(() => {
     const sumCost = enriched.reduce((s, d) => s + d.r.cost, 0);
     const sumTokens = enriched.reduce((s, d) => s + d.tokens, 0);
+    const sumReference = enriched.reduce((s, d) => s + d.r.referenceCost, 0);
     const avg = sumTokens > 0 ? (sumCost / sumTokens) * 1e6 : 0;
-    return { sumCost, sumTokens, avg };
+    return { sumCost, sumTokens, avg, sumReference };
   }, [enriched]);
 
   return (
@@ -1090,6 +1091,7 @@ function ModelsPriceAnalysis({
           {sorted.length === 0 ? (
             <p className="text-base-content/60">{t("modelsFilterEmpty")}</p>
           ) : (
+            <>
             <div className="overflow-x-auto">
               <table className="table table-sm">
                 <thead>
@@ -1117,6 +1119,7 @@ function ModelsPriceAnalysis({
                       {t("colTheoPrice")}
                       {arrow("theo")}
                     </th>
+                    <th title={t("refCostFootnote")}>{t("colRefCost")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1176,6 +1179,9 @@ function ModelsPriceAnalysis({
                           {t("pricePerM")}
                         </span>
                       </td>
+                      <td className="text-right" title={t("refCostFootnote")}>
+                        {formatCost(r.referenceCost)}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -1193,10 +1199,15 @@ function ModelsPriceAnalysis({
                       {formatCost(totals.sumCost)} ·{" "}
                       {formatTokens(totals.sumTokens)}
                     </td>
+                    <td className="text-right" title={t("refCostFootnote")}>
+                      {formatCost(totals.sumReference)}
+                    </td>
                   </tr>
                 </tfoot>
               </table>
             </div>
+            <p className="text-[11px] opacity-60">{t("refCostFootnote")}</p>
+            </>
           )}
         </AsyncState>
       </div>
