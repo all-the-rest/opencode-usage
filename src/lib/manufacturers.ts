@@ -53,9 +53,17 @@ const RULES: ManualRule[] = [
   // (o3/o4-mini …). Token-verankert, damit „o200k“ & Co. nicht trifft.
   ["(^|[-_./])o[134]([\\d.]*)?($|[-_:])", "OpenAI"],
   ["gpt", "OpenAI"],
+  // Blanke GPT-6-Tier-Aliase (luna-272k, sol-latest-272, …): Context-Cap-/
+  // Latest-Aliase der GPT-6-Linie ohne „gpt-6-"-Präfix. Der Katalog führt
+  // sol/terra/luna/astra ausschließlich als GPT-6-Tiers (OpenAI) — als
+  // führendes Token verankert, damit z. B. „laguna" (Poolside) nicht trifft.
+  ["^(luna|terra|sol|astra)-", "OpenAI"],
   ["laguna", "Poolside"],
   ["north-mini", "Cohere"], // North Mini Code (Cohere)
   ["bonsai", "Prism ML"],
+  // SubQ-Linie (Savant/Snap): Lab ist Subquadratic (Org-Name auf den
+  // Gateways, z. B. subquadratic/subq-savant-1.4) — „subq" ist eindeutig.
+  ["subq", "Subquadratic"],
 ];
 
 /** Vorkompiliert — die Regeln werden pro Modell durchlaufen. */

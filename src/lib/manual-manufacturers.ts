@@ -94,6 +94,23 @@ const MANUAL_RULES: ManualRule[] = [
   // (nano-gpt/kilo/openrouter) → „Space Bunny Alpha“ (bei kilo mit dem Zusatz
   // „(new)“). Ein Pattern deckt beide Namensvarianten ab.
   ["space-bunny", "MiniMax"],
+  // Beam — EX-Stealth: Reflection's Beam 1.0 (501B A23B). OpenCodes
+  // beam-free/beam-contributor sind Reflections Free-/Contributor-Varianten
+  // (models.dev: canonical reflection/beam-1.0-501b-a23b). Token-verankert,
+  // damit kein „…beam…"-Substring anderer IDs trifft.
+  ["(^|[-_./])beam($|[-_./])", "Reflection"],
+  // Cat Jam — EX-Stealth: früher Preview-Name von Reflections Beam.
+  // Reflection nannte Cat Jam beim Beam-Launch eine frühe Beam-Version;
+  // OpenCode ersetzte Cat Jam am 2026-10-16 durch Beam Free.
+  ["cat-jam", "Reflection"],
+  // HungerG — EX-Stealth: frühe Version von StepFuns Step 5. Am 2026-11-30
+  // von StepFun (Chairman Yin Qi) und Qoder als Step-5-Frühversion bestätigt.
+  ["hungerg", "StepFun"],
+  // Iceman — Stealth, Labor ungelüftet: OpenCode nennt kein Lab. Es gibt nur
+  // einen unbestätigten Fingerabdruck-Hinweis auf Microsofts MAI (Tokenizer-
+  // Tests Dritter, kein Lab-Statement) — daher wie big-pickle als STEALTH
+  // führen, nicht als „Other" und nicht mit geratenem Lab.
+  ["iceman", STEALTH_MANUFACTURER],
 ];
 
 export default MANUAL_RULES;
@@ -198,6 +215,23 @@ export const MANUAL_FAMILY_RULES: ManualRule[] = [
   // fremder Provider) bzw. auf die Heuristik „ox-alpha“.
   ["ox-alpha", "glm-flash"],
   ["x-preview-f", "glm-flash"],
+
+  // --- EX-Stealth-Beam (Reflection): Cat Jam war der Preview-Name; beam-free
+  // sagt der Live-Katalog als „beam-free", alle anderen Provider „beam" —
+  // eine Linie, ein Bucket.
+  ["cat-jam", "beam"],
+  ["beam", "beam"],
+  // HungerG (EX-Stealth = frühe Step-5-Version) in den Step-5-Bucket
+  // (Katalog-Family der Step-5-Modelle).
+  ["hungerg", "step"],
+
+  // --- Blanke GPT-6-Tier-Aliase (luna-272k & Co.) in die Katalog-Families
+  // der vollen IDs (gpt-6-luna → „gpt-luna" usw.), statt Phantom-Buckets
+  // „luna"/„terra"/… zu erzeugen. Führendes Token, kein Substring.
+  ["^luna-", "gpt-luna"],
+  ["^terra-", "gpt-terra"],
+  ["^sol-", "gpt-sol"],
+  ["^astra-", "gpt-astra"],
 ];
 
 /** Vorkompilierte Family-Regeln (siehe compileRules). */
