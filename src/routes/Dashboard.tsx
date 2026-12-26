@@ -56,6 +56,7 @@ import { ChartCard } from "../components/ChartCard";
 import { KpiCard } from "../components/KpiCard";
 import { periodRange, type PeriodUnit } from "../lib/period";
 import { paletteColor } from "../components/colors";
+import { OTHER_MANUFACTURER } from "../lib/manufacturers";
 import ShareDialog, {
   type ShareRange,
   type ShareTheme,
@@ -566,7 +567,14 @@ function buildTokenRows(
     };
   }
 
-  // provider / family / model: top 8 keys by total tokens + "Other"
+  // provider / family / model: top 8 keys by total tokens + "Other".
+  // OTHER_MANUFACTURER ("Other") ist reserviert: Bei groupBy=manufacturer
+  // liefert der Server für nicht identifizierte Hersteller bereits genau
+  // diesen Key. Er darf nie reguläre Top-8-Serie UND Aggregat-Bucket zugleich
+  // sein — zwei Bars mit demselben dataKey würden denselben (inkl. Tail schon
+  // aggregierten) Wert doppelt stapeln. Darum zählt "Other" nie zu den Top 8,
+  // sondern landet immer im einen Sammel-Bucket (inkl. aller Keys außerhalb
+  // der Top 8).
   const totals = new Map<string, number>();
   for (const p of points) {
     const total =
@@ -574,23 +582,27 @@ function buildTokenRows(
     totals.set(p.key, (totals.get(p.key) ?? 0) + total);
   }
   const ranked = [...totals.entries()].sort((a, b) => b[1] - a[1]);
-  const top = ranked.slice(0, 8).map(([k]) => k);
+  const top = ranked
+    .filter(([k]) => k !== OTHER_MANUFACTURER)
+    .slice(0, 8)
+    .map(([k]) => k);
   const topSet = new Set(top);
 
   const byDay = new Map<string, Row>();
   for (const p of points) {
     const row = byDay.get(p.day) ?? { day: p.day, [CATCHER_KEY]: 0 };
-    const bucket = topSet.has(p.key) ? p.key : "Other";
+    const bucket = topSet.has(p.key) ? p.key : OTHER_MANUFACTURER;
     const total =
       p.inputTokens + p.outputTokens + p.reasoningTokens + p.cacheReadTokens;
     row[bucket] = ((row[bucket] as number) ?? 0) + total;
     byDay.set(p.day, row);
   }
 
+  const hasOther = ranked.some(([k]) => !topSet.has(k));
   const series = [
     ...top.map((k) => ({ key: k, label: k })),
-    ...(ranked.length > top.length
-      ? [{ key: "Other", label: t("seriesOther") }]
+    ...(hasOther
+      ? [{ key: OTHER_MANUFACTURER, label: t("seriesOther") }]
       : []),
   ];
   return { rows: [...byDay.values()], series };
