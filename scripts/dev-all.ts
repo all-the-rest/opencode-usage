@@ -11,6 +11,7 @@
 //   - Bricht ein Prozess unerwartet ab, wird der komplette Stack
 //     heruntergefahren (Fail-fast, kein Halbwissen über tote Teile).
 import { spawn, type ChildProcess } from "node:child_process";
+import { devListenHost } from "../server/binding";
 
 const COLORS = {
   cyan: "\x1b[36m",
@@ -94,7 +95,7 @@ start(
 );
 // Explizites IPv4-Loopback bleibt sowohl lokal als auch hinter einem bewusst
 // konfigurierten lokalen Proxy erreichbar. DEV_HOST überschreibt dieses Binding.
-const WEB_HOST = process.env.DEV_HOST?.trim() || "127.0.0.1";
+const WEB_HOST = devListenHost(process.env);
 start("web", COLORS.yellow, "pnpm", ["exec", "vite", "--host", WEB_HOST]);
 
 console.log(
