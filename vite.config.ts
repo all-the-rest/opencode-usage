@@ -32,7 +32,7 @@ export default defineConfig({
       .map((host) => host.trim())
       .filter(Boolean),
     proxy: {
-      "/api": "http://localhost:3712",
+      "/api": "http://127.0.0.1:3712",
     },
   },
   build: {

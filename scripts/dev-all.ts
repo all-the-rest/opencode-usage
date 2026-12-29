@@ -92,13 +92,9 @@ start(
   ["exec", "tsx", "watch", "server/index.ts"],
   { NODE_ENV: "development" },
 );
-// Vite bindet per Default nur auf `localhost` — und das ist je nach System der
-// IPv6-Loopback (`::1`). Ein Proxy, der auf IPv4 zeigt (z. B.
-// `tailscale serve --bg http://127.0.0.1:5173`), läuft dann ins Leere und
-// antwortet mit 502 "connection refused". Deshalb explizit auf 0.0.0.0 binden:
-// dann ist der Dev-Server über IPv4 auf jedem Interface erreichbar.
-// Für eine reine Localhost-Session überschreiben: DEV_HOST=localhost pnpm dev:all
-const WEB_HOST = process.env.DEV_HOST ?? "0.0.0.0";
+// Explizites IPv4-Loopback bleibt sowohl lokal als auch hinter einem bewusst
+// konfigurierten lokalen Proxy erreichbar. DEV_HOST überschreibt dieses Binding.
+const WEB_HOST = process.env.DEV_HOST?.trim() || "127.0.0.1";
 start("web", COLORS.yellow, "pnpm", ["exec", "vite", "--host", WEB_HOST]);
 
 console.log(
