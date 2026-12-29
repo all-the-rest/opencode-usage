@@ -62,7 +62,7 @@ pnpm sync
 
 # Server starten (API + Frontend auf einem Port)
 pnpm start
-# → http://localhost:3712
+# → http://127.0.0.1:3712
 ```
 
 Für Entwicklung mit Hot Reload:
@@ -79,7 +79,7 @@ pnpm dev     # Vite Dev-Server auf :5173, proxied /api → :3712 (Terminal 3)
 |---|---|
 | `pnpm sync [--full]` | Extractor: inkrementeller bzw. kompletter Sync |
 | `pnpm watch` | Extractor-Watcher (auto-sync bei DB-Änderung) |
-| `pnpm start` | Hono-API + statisches Frontend (Port 3712, `PORT`/`STATS_DB` per ENV) |
+| `pnpm start` | Hono-API + statisches Frontend (Port 3712, `PORT`/`STATS_DB` per ENV; Default-Host `127.0.0.1`) |
 | `pnpm dev` | Vite-Dev-Server |
 | `pnpm build` | Typecheck + Produktionsbuild nach `dist/` |
 | `pnpm typecheck` | Nur Typecheck |
@@ -114,3 +114,4 @@ Dieses Projekt wird agenten-getrieben entwickelt: `agents.todo.md` ist die
 Todo-Quelle der Wahrheit. Todos werden nur entfernt, wenn ein separater
 Verify-Agent sie bestätigt hat (Typecheck/Build/Laufzeit-Gegenprobe gegen die
 Quell-DB). Konventionen stehen in [`AGENTS.md`](AGENTS.md).
+Der Listener bindet standardmäßig ausschließlich an `127.0.0.1`. Für absichtlich konfigurierten Netzwerkzugriff `HOST` festlegen (API), bzw. `DEV_HOST` (Dev-UI). Ohne zusätzliche Authentifizierung nur in einem vertrauenswürdigen, beschränkten Netzwerk verwenden.

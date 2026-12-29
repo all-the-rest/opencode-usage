@@ -18,7 +18,8 @@
     "typecheck": "tsc --noEmit",
     "start": "tsx server/index.ts",
     "start:prod": "NODE_ENV=production tsx server/index.ts",
-    "test:screenshots": "playwright test -c playwright.screenshots.config.ts"
+    "test:screenshots": "playwright test -c playwright.screenshots.config.ts",
+    "test:binding": "tsx --test tests/binding.test.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.8",
