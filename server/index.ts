@@ -10,6 +10,7 @@
  */
 import { Hono, type Context } from "hono";
 import { serve } from "@hono/node-server";
+import { apiListenOptions } from "./binding";
 import { serveStatic } from "@hono/node-server/serve-static";
 import fs from "node:fs";
 import path from "node:path";
@@ -55,8 +56,6 @@ import type {
   DayDetail,
 } from "../src/lib/types";
 
-const PORT = Number(process.env.PORT ?? 3712);
-const HOST = process.env.HOST?.trim() || '127.0.0.1';
 const DIST_DIR = path.resolve(process.cwd(), "dist");
 
 const app = new Hono();
@@ -1411,7 +1410,7 @@ if (!db) {
 }
 
 serve(
-  { fetch: (req) => app.fetch(req), port: PORT, hostname: HOST },
+  apiListenOptions((req) => app.fetch(req), process.env),
   (info) => {
     console.log(
       `[opencode-usage] API listening on http://${info.family === 'IPv6' ? `[${info.address}]` : info.address}:${info.port}`,
