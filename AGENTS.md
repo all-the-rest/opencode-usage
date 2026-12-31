@@ -5,7 +5,7 @@
 > `agents.todo.md`, Erledigtes in die Git-Historie — diese Datei nur Regeln.
 
 ## Zweck
-Lokales Single-User-Dashboard für OpenCode-Token-/Kostenverbrauch. Quelle:
+Lokales Single-User-Dashboard für OpenCode-Token-Verbrauch. Quelle:
 `~/.local/share/opencode/opencode.db` (SQLite) — IMMER strikt read-only via
 `new Database(path, { fileMustExist: true, readonly: true })` (nicht per `file:?mode=ro`-URI).
 Analyse-DB: `data/stats.db` (better-sqlite3).
@@ -29,7 +29,7 @@ Reihenfolge sync → Preflight → Delta-Archiv → Delete (Archiv je Cutoff-Mon
 - i18n: eigenes `src/lib/i18n.ts` (Muster `~/dev/ocgo-price-tracker/src/i18n.ts`):
   `Lang = "de" | "en"`, Plain-Object-Dictionary, `{placeholder}`-Interpolation, keine Library.
 - Model-Metadaten: `@opencode-ai/models` → `make().providers()` (ProviderMap: provider.id/name,
-  models mit id/name/family/limit/cost).
+  models mit id/name/family/limit.
 - Server: Hono + @hono/node-server, Standardport 3712; `dev:all` kann ausweichen
   und Vites `/api`-Proxy folgt dem gewählten API-Port. `pnpm start` serviert API + `dist/`.
 
@@ -47,9 +47,7 @@ Reihenfolge sync → Preflight → Delta-Archiv → Delete (Archiv je Cutoff-Mon
   mit `NODE_ENV=production`
 - `pnpm prune-source` – Retention/Prune der Quell-DB, siehe Zweck (ohne `--yes` nur Bericht)
 - `pnpm test:prune` – Retention-Fixture-Tests (8 Szenarien): NUR synthetische Fixtures in einem
-  frischen OS-Temp-Verzeichnis, berührt NIEMALS die echte opencode.db oder `data/stats.db`
-- `pnpm test:pricing` – Referenzpreis-Tests (`src/lib/catalog-pricing.ts`): keine DB, kein Netz,
-  keine Schreibzugriffe
+  frischen OS-Temp-Verzeichnis, berührt NIEMALS die echte opencode.db oder `data/stats.db`; `pnpm test:contract` – Node/tsx-Vertragstests (Cache-Ratio, Familien, Perioden/Property, Cache-Gruppen/Trend, Datumsbereich), läuft in CI
 - `pnpm test:screenshots` – Playwright-Screenshots (`tests/screenshots/`); nur lokal, nicht in CI.
   Browser und zwei Frontends nötig: `SCREENSHOT_FILLED_URL` (Standard `http://localhost:3712`)
   und `SCREENSHOT_EMPTY_URL` (leere Test-DB, `http://localhost:3713`); `dev:all` allein reicht nicht.
@@ -65,8 +63,8 @@ wenn eine Datei daraus gelesen wird); diese Datei gilt fürs ganze Repo.
 
 Ein Plan in `docs/plans/` beginnt mit `**Status:** Plan | In Arbeit | Done | Empfehlung, nicht implementiert`.
 
-CI (`.github/workflows/ci.yml`) führt `pnpm typecheck`, `pnpm build` und `pnpm test:prune`
-aus; dies sind CI-Checks, keine zusätzlichen Pre-Commit-Pflichten. Die kanonischen
+CI (`.github/workflows/ci.yml`) führt `pnpm typecheck`, `pnpm build`, `pnpm test:prune`
+und `pnpm test:contract` aus; dies sind CI-Checks, keine zusätzlichen Pre-Commit-Pflichten. Die kanonischen
 Agent-Regeln laufen über `ratchet` (Preset `agent-rules`, Workflow `agent-gates.yml`,
 validate/fast/`--no-ratchet`). Vor jedem Commit ist nur `ratchet check`
 verpflichtend; CI führt den Check ebenfalls aus.

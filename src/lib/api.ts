@@ -5,9 +5,12 @@
  * localhost:3712, and `pnpm start` serves the API + static dist/ together).
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
   CacheAnalysis,
+  CacheGroupBy,
+  CacheGroupRow,
+  CacheTrendPoint,
   DayDetail,
   Granularity,
   GroupBy,
@@ -103,7 +106,6 @@ export function getProjects(
 export type SessionSort =
   | "recent"
   | "created"
-  | "cost"
   | "tokens"
   | "msgCount"
   | "cacheHitRatio"
@@ -150,6 +152,44 @@ export function getCacheAnalysis(
   );
 }
 
+export function getCacheGroups(
+  groupBy: CacheGroupBy,
+  signal?: AbortSignal,
+  opts?: FetchOpts,
+): Promise<CacheGroupRow[]> {
+  const params = new URLSearchParams({ groupBy });
+  return request<CacheGroupRow[]>(
+    appendRange(withProject(`/api/stats/cache-groups?${params}`, opts), opts),
+    signal,
+  );
+}
+
+export interface CacheTrendOpts extends FetchOpts {
+  /**
+   * Explicit series keys to return. Omitted/null = server default (top 5 by
+   * volume + total). An empty array is an explicit "none" (sent as
+   * `series=`), so only the total series returns. The server caps explicit
+   * selections at CACHE_TREND_MAX_SERIES by volume.
+   */
+  series?: readonly string[] | null;
+}
+
+export function getCacheTrend(
+  groupBy: CacheGroupBy,
+  signal?: AbortSignal,
+  opts?: CacheTrendOpts,
+): Promise<CacheTrendPoint[]> {
+  const params = new URLSearchParams({ groupBy });
+  if (opts?.series != null) {
+    if (opts.series.length === 0) params.set("series", "");
+    else for (const key of opts.series) params.append("series", key);
+  }
+  return request<CacheTrendPoint[]>(
+    appendRange(withProject(`/api/stats/cache-trend?${params}`, opts), opts),
+    signal,
+  );
+}
+
 /** Period detail for a date range (global drill-down into week/month/day). */
 export function getRange(
   from: string,
@@ -184,7 +224,6 @@ export interface DirectoryRow {
   directory: string;
   basename: string;
   msgCount: number;
-  cost: number;
 }
 
 /** Verzeichnis-Liste für die globale Projekt-Filterleiste. */
@@ -226,7 +265,15 @@ export function useApi<T>(
   const [nonce, setNonce] = useState(0);
 
   const fetcherRef = useRef(fetcher);
-  fetcherRef.current = fetcher;
+
+  // Commit-phase update, declared BEFORE the fetch effect below so it runs
+  // first on every commit: `refetch()` (and the fetch effect itself) always
+  // invokes the fetcher from the latest COMMITTED render. A render-phase
+  // `fetcherRef.current = fetcher` write would leak fetchers from discarded
+  // concurrent renders and can lag a commit behind under StrictMode.
+  useLayoutEffect(() => {
+    fetcherRef.current = fetcher;
+  });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -262,7 +309,12 @@ export function usePoll<T>(
 ): ApiState<T> {
   const api = useApi(fetcher);
   const refetchRef = useRef(api.refetch);
-  refetchRef.current = api.refetch;
+
+  // Commit-phase update (before the interval effect): the interval always
+  // triggers the refetch from the latest committed render.
+  useEffect(() => {
+    refetchRef.current = api.refetch;
+  });
 
   useEffect(() => {
     const id = setInterval(() => refetchRef.current(), intervalMs);

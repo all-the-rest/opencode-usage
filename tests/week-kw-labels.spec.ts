@@ -1,7 +1,7 @@
 // Regressionstests für die Kalenderwochen-Labels (KW/CW) bei
 // Granularität „Woche" — siehe format.ts (isoWeek/shortWeek) und
-// granTickFmt im Dashboard. Hintergrund: Vorher zeigten Kostenverlauf und
-// Token-Anteile bei week/month immer Tages-Labels („MM-DD").
+// granTickFmt im Dashboard. Hintergrund: Vorher zeigte der Token-Anteile-Chart
+// bei week/month immer Tages-Labels („MM-DD").
 import { test, expect, type Page } from "@playwright/test";
 import { isoWeek } from "../src/lib/format";
 
@@ -40,13 +40,13 @@ async function allXTicks(page: Page): Promise<string[][]> {
   return out;
 }
 
-/** Pollt, bis alle drei Charts gerendert sind und das Prädikat greift. */
+/** Pollt, bis beide Charts gerendert sind und das Prädikat greift. */
 async function waitForChartTicks(
   page: Page,
   pred: (ticks: string[][]) => boolean,
 ): Promise<void> {
   await page.waitForSelector(".recharts-wrapper");
-  await expect(page.locator(".recharts-wrapper")).toHaveCount(3);
+  await expect(page.locator(".recharts-wrapper")).toHaveCount(2);
   await expect
     .poll(async () => pred(await allXTicks(page)), { timeout: 15_000 })
     .toBe(true);

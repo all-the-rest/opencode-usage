@@ -4,7 +4,7 @@
  * The analysis DB stores provider_id + model_id strings. To present human
  * friendly names, families and context windows we consult the models.dev
  * catalog LIVE (fetched at startup + refreshed every CATALOG_TTL_MS, same
- * source the frontend uses), resolved through the ocgo-price-tracker fallback
+ * source the frontend uses), resolved through the model-catalog fallback
  * chain (see src/lib/model-lookup.ts): opencode → global catalog →
  * opencode-go. The bundled `@opencode-ai/models` snapshot stays the offline
  * fallback (see "Katalog-Quelle" below) — resolution itself is synchronous.
@@ -25,11 +25,6 @@ import {
   type ModelLookup,
   type ProviderMapLike,
 } from "../src/lib/model-lookup";
-import {
-  referenceCost as computeReferenceCost,
-  referenceRates,
-  type TokenMix,
-} from "../src/lib/catalog-pricing";
 import {
   isStealthModel,
   normalizeModelId,
@@ -168,7 +163,7 @@ const PROVIDER_NAME_OVERRIDES: Record<string, string> = {
 /**
  * Kuratierte `family` aus dem gebündelten Snapshot — zuerst der direkte
  * Treffer im eigenen Provider (`providers[providerId].models[modelId]`),
- * dann die ocgo-price-tracker-Fallback-Kette (opencode → global →
+ * dann die Katalog-Fallback-Kette (opencode → global →
  * opencode-go). Null, wenn der Katalog nichts hergibt.
  */
 function catalogFamily(providerId: string, modelId: string): string | null {
@@ -176,14 +171,34 @@ function catalogFamily(providerId: string, modelId: string): string | null {
   // korrigieren inkonsistente Katalog-Slugs (z.B. „deepseek-thinking“,
   // „muse-free“, „mimo-v2.5“) und schlagen daher Katalog UND Heuristik.
   const bareId = normalizeModelId(modelId).toLowerCase();
-  const manual = matchManualFamily(bareId);
+  const manual = usableFamily(matchManualFamily(bareId));
   if (manual) return manual;
-  const direct = activeProviders[providerId]?.models?.[modelId]?.family;
+  const direct = usableFamily(
+    activeProviders[providerId]?.models?.[modelId]?.family,
+  );
   if (direct) return direct;
   const viaChain =
     activeLookup.resolve(modelId)?.family ??
     activeLookup.resolve(providerId, modelId)?.family;
-  return viaChain || null;
+  return usableFamily(viaChain);
+}
+
+/** `free` is a pricing/access label, never a model family. */
+function usableFamily(family: string | null | undefined): string | null {
+  if (!family) return null;
+  const normalized = family.trim().replace(/[-_\s]+free$/i, "").trim();
+  return normalized && normalized.toLowerCase() !== "free" ? normalized : null;
+}
+
+/**
+ * Resolve a catalog family, falling back to the model ID without exposing
+ * `free`.
+ */
+export function resolveFamilyValue(
+  catalog: string | null,
+  modelId: string,
+): string | null {
+  return usableFamily(catalog) ?? usableFamily(heuristicFamily(modelId));
 }
 
 /**
@@ -248,7 +263,8 @@ export function heuristicFamily(modelId: string): string {
     const prefix = s.slice(0, digitIdx).replace(/[-_.\s]+$/, "");
     if (prefix) return prefix;
   }
-  return s.split(/[-_.]/)[0] ?? s;
+  const fallback = s.split(/[-_.]/)[0] ?? s;
+  return fallback.toLowerCase() === "free" ? "" : fallback;
 }
 
 /**
@@ -283,7 +299,7 @@ export function resolveModelMeta(
   const contextWindow = direct?.limit?.context ?? resolved?.limit?.context ?? null;
   const family = isStealthModel(modelId)
     ? STEALTH_MANUFACTURER
-    : (catalogFamily(providerId, modelId) ?? heuristicFamily(modelId));
+    : resolveFamilyValue(catalogFamily(providerId, modelId), modelId);
   return {
     providerName: PROVIDER_NAME_OVERRIDES[providerId] ?? provider?.name ?? providerId,
     modelName,
@@ -301,21 +317,7 @@ export function resolveModelMeta(
  */
 export function familyKey(providerId: string, modelId: string): string {
   if (isStealthModel(modelId)) return STEALTH_MANUFACTURER;
-  return catalogFamily(providerId, modelId) ?? heuristicFamily(modelId);
-}
-
-/**
- * Referenzpreis-Kosten (Listenpreis-Schätzung, NIE abgerechnet) für ein
- * (Provider, Modell)-Paar. Nutzt denselben aktiven Katalog wie Namens- und
- * Family-Auflösung (live, mit Snapshot-Fallback), damit API und UI dieselbe
- * Preisquelle sehen. 0 heißt: kein Listenpreis gefunden oder kein Token-Mix —
- * es werden keine Kosten erfunden. Die echten Kosten bleiben unberührt.
- */
-export function referenceCostFor(
-  providerId: string,
-  modelId: string,
-  mix: TokenMix,
-): number {
-  const rates = referenceRates(activeProviders, providerId, modelId);
-  return rates ? computeReferenceCost(rates, mix) : 0;
+  return (
+    resolveFamilyValue(catalogFamily(providerId, modelId), modelId) ?? "unknown"
+  );
 }

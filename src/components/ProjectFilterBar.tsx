@@ -11,11 +11,13 @@
 import { useSearchParams } from "react-router";
 import { getDirectories, usePoll } from "../lib/api";
 import { t, useLang } from "../lib/i18n";
-import { formatPeriodLabel, type PeriodUnit } from "../lib/period";
+import {
+  clearPeriodParams,
+  formatPeriodLabel,
+  readPeriodParam,
+} from "../lib/period";
 
 export const PROJECT_PARAM = "project";
-export const PERIOD_PARAM = "period";
-export const PPERIOD_PARAM = "pperiod";
 
 /** Read the active global project filter (undefined = no filter). */
 export function readProjectParam(
@@ -23,22 +25,6 @@ export function readProjectParam(
 ): string | undefined {
   const v = params.get(PROJECT_PARAM);
   return v != null && v !== "" ? v : undefined;
-}
-
-/** Read the active global period filter (start + unit), or null when unset. */
-export function readPeriodParam(
-  params: URLSearchParams,
-): { start: string; unit: PeriodUnit } | null {
-  const start = params.get(PERIOD_PARAM);
-  const unitRaw = params.get(PPERIOD_PARAM);
-  const unit: PeriodUnit | null =
-    unitRaw === "day" || unitRaw === "week" || unitRaw === "month"
-      ? unitRaw
-      : null;
-  if (start != null && /^\d{4}-\d{2}-\d{2}$/.test(start) && unit) {
-    return { start, unit };
-  }
-  return null;
 }
 
 export default function ProjectFilterBar() {
@@ -60,10 +46,7 @@ export default function ProjectFilterBar() {
 
   /** Clear the global period filter (preserves project + everything else). */
   const clearPeriod = () => {
-    const params = new URLSearchParams(searchParams);
-    params.delete(PERIOD_PARAM);
-    params.delete(PPERIOD_PARAM);
-    setSearchParams(params);
+    setSearchParams(clearPeriodParams(new URLSearchParams(searchParams)));
   };
 
   // Different paths can share a basename — dedupe for the option list.
@@ -97,7 +80,7 @@ export default function ProjectFilterBar() {
               <span className="max-w-48 truncate">{project}</span>
               <button
                 type="button"
-                className="cursor-pointer opacity-70 hover:opacity-100"
+                className="inline-flex min-h-6 min-w-6 cursor-pointer items-center justify-center opacity-70 hover:opacity-100"
                 aria-label={t("globalProjectAll")}
                 title={t("globalProjectAll")}
                 onClick={() => update("")}
@@ -113,12 +96,12 @@ export default function ProjectFilterBar() {
             <span className="badge badge-secondary gap-1">
               <span className="max-w-56 truncate">
                 {t("rangeChip", {
-                  label: formatPeriodLabel(period.start, period.unit, lang === "de" ? "de-DE" : "en-US"),
+                    label: formatPeriodLabel(period.start, period.unit, lang === "de" ? "de-DE" : "en-US", period.unit === "range" ? period.end : undefined),
                 })}
               </span>
               <button
                 type="button"
-                className="cursor-pointer opacity-70 hover:opacity-100"
+                className="inline-flex min-h-6 min-w-6 cursor-pointer items-center justify-center opacity-70 hover:opacity-100"
                 aria-label={t("rangeClear")}
                 title={t("rangeClear")}
                 onClick={clearPeriod}

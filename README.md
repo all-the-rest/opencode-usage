@@ -1,9 +1,9 @@
 # opencode-usage
 
-Lokales Dashboard für deinen [OpenCode](https://opencode.ai)-Token- und
-Kostenverbrauch – eine Single-User-Version von
-[opencode.ai/de/data](https://opencode.ai/de/data/), komplett offline auf
-deiner Maschine.
+Lokales Dashboard für die Token-Nutzung von [OpenCode](https://opencode.ai) –
+eine Single-User-Version von
+[opencode.ai/de/data](https://opencode.ai/de/data/), die lokal auf deiner
+Maschine läuft.
 
 ![Stack](https://img.shields.io/badge/React%2019-React%20Compiler-blue)
 ![Stack](https://img.shields.io/badge/Vite%208-TypeScript%20strict-blue)
@@ -13,10 +13,11 @@ deiner Maschine.
 
 | Seite | Inhalt |
 |---|---|
-| **Dashboard** | KPI-Karten (Tokens, Kosten, Sessions, Nachrichten, Cache-Hit-Ratio, Zeitraum), Token-Zeitverlauf gestapelt (Tag/Woche/Monat × Anbieter/Familie/Gesamt), **Token-Anteile pro Tag** (input/cache/output/reasoning als 100 %-Fläche), Kostenverlauf, Aktivitäts-Heatmap (Woche × Stunde) |
-| **Modelle** | Breakdown nach Anbieter & Modellfamilie (Volumen **und** Kosten umschaltbar), Donut-Charts mit Legende, Top-10-Balkendiagramm, Tabelle mit Kontextfenster & Cache-Ratio – angereichert mit Metadaten von [models.dev](https://models.dev) (`@opencode-ai/models`, offline via Snapshot) |
-| **Projekte** | Token-Volumen & Kosten pro Projekt/Verzeichnis, Balkendiagramm + Tabelle |
+| **Dashboard** | Token-KPIs, Sessions, Nachrichten, Cache-Hit-Ratio und Zeitraum; Token-Zeitverlauf gestapelt (Tag/Woche/Monat × Anbieter/Familie/Gesamt), **Token-Anteile pro Tag** (input/cache/output/reasoning als 100 %-Fläche), Aktivitäts-Heatmap (Woche × Stunde) |
+| **Modelle** | Breakdown nach Anbieter & Modellfamilie, Donut-Charts mit Legende, Top-10-Balkendiagramm nach Token-Volumen, Tabelle mit Kontextfenster & Cache-Ratio |
+| **Projekte** | Token-Volumen pro Projekt/Verzeichnis, Balkendiagramm + Tabelle |
 | **Sessions** | Alle Sessions mit Sortierung/Filter/Pagination, Session-Detail (Token-Breakdown, Cache-Ratio), und die **Cache-Analyse**: Scatterplot Nachrichtenanzahl ↔ Cache-Hit-Ratio mit Regressionsgerade, Pearson-Korrelation und Bucket-Durchschnitten |
+| **Cache** | Cache-Hitrate nach Modell, Anbieter oder Familie sowie gewichteter Hitrate-Zeitverlauf |
 
 ### Die Cache-Analyse
 
@@ -26,6 +27,39 @@ Cache-Hit-Ratio steigt monoton mit der Sitzungslänge (von ~50 % bei 1–5
 Nachrichten auf ~97 % bei 101+). Sessions mit weniger als 20 Nachrichten sind
 standardmäßig ausgeblendet, da sich die Ratio erst nach dem Kontextaufbau
 stabilisiert (Threshold per URL-Parameter `?minMessages=` konfigurierbar).
+
+### Die Cache-Seite: Zeitraum, Trend-Verhalten, Tastatur
+
+- **Zeitraum-Vertrag** (`period` / `pperiod` / `periodEnd`, siehe
+  `src/lib/period.ts`): `day|week|month` meinen den Kalender-Bucket um
+  `period=<Start>`; `pperiod=range` ist ein **explizites, inklusives**
+  Von-bis-Fenster `period=<from>&periodEnd=<to>`. Der Server lehnt
+  unvollständige, kalendarisch ungültige (z. B. `2026-02-30`) oder umgekehrte
+  `from`/`to`-Paare mit 400 ab (`server/dateRange.ts`).
+- **Sparse Trend**: Eine Gruppe bekommt nur an Tagen einen Punkt, an denen
+  sie Nutzung hat — Lücken werden **nicht** mit 0 aufgefüllt (im Diagramm
+  Lücke, in der Tabelle „Tageswerte" als `—`). Die Gesamt-Linie
+  (`CACHE_TOTAL_KEY = "__total"`, ein Sentinel; das Label übersetzt der
+  Client) hat pro Tag mit irgendeiner Nutzung einen Punkt.
+- **Begrenzte Antwort**: `/cache-trend` liefert standardmäßig nur die Top-5-
+  Gruppen nach Volumen (Input + Cache-Read + Cache-Write) plus Gesamt;
+  explizite `series=`-Keys (leer = keine Auswahl) werden als Auswahl
+  respektiert, aber auf die Top-20 nach Volumen begrenzt (Server *und*
+  Diagramm). „Alle auswählen" behält die volle Auswahl in Tabelle/URL —
+  das Diagramm zeigt nur die Top 20 und sagt das mit einem Hinweis dazu.
+  Es gibt keinen Cross-Request-Cache (die `stats.db` ändert sich per
+  Watcher); Modell-Metadaten werden nur pro Request gecached.
+- **Tastatur/Assistive Technik statt nur Drag**: Über den Graphen ziehen
+  geht weiterhin, aber es gibt keinen Brush-Slider mehr. Stattdessen:
+  Datumsfelder **Von/Bis + „Zeitraum übernehmen"** (explizites
+  Commit-Paar, ohne Halb-Zustände in der URL), im fokussierten Diagramm
+  **Pfeiltasten** bewegen den Tag (Tooltip zeigt dann *alle* dargestellten
+  Serien, nicht nur Gesamt), **Enter** wählt den Tag als Tagesfilter,
+  **Esc** löscht Hover/Kb-Status. Das Diagramm ist kein `role=img`; die
+  „Tageswerte"-Tabelle (aufklappbar) ist das textuelle Äquivalent der Serie.
+- **Mobile Tabelle**: Die Gruppen-Tabelle läuft in einer beschrifteten,
+  fokussierbaren Scroll-Region mit stabilen (sticky) Auswahl-/Label-
+  Spalten — die Seite selbst wird nie breiter als der Viewport.
 
 ## Architektur
 
@@ -50,7 +84,10 @@ React SPA (Vite build) — React Router, Recharts, daisyUI 5
   überführt. Die Quell-DB wird **strikt read-only** geöffnet.
 - **Auto-Refresh:** Der Watcher erkennt DB-Änderungen (2-s-mtime-Polling),
   der Extractor sync't inkrementell (~ms), das Frontend pollt alle 60 s.
-- **Kein Cloud-Bezug:** Alles bleibt lokal auf deiner Maschine.
+- **Lokale Verbrauchsdaten:** Token-Nutzungsdaten bleiben auf deiner Maschine;
+  Modell-Metadaten können von models.dev geladen werden.
+- **Keine Preisschätzung:** Die Ansichten zeigen Token- und Cache-Nutzung, keine
+  berechneten Kosten oder Listenpreise.
 
 ## Setup
 
@@ -84,6 +121,7 @@ pnpm dev     # Vite Dev-Server auf :5173, proxied /api → :3712 (Terminal 3)
 | `pnpm build` | Typecheck + Produktionsbuild nach `dist/` |
 | `pnpm typecheck` | Nur Typecheck |
 | `pnpm test:screenshots` | UI-Review-Screenshots (Playwright, siehe `tests/screenshots/`) |
+| `pnpm test:contract` | Node/tsx-Vertragstests (Cache-Ratio, Metadaten-Familien, Perioden inkl. Property-Tests, Cache-Gruppen/Trend, Datumsbereichs-Validierung) — läuft auch in CI |
 
 ## Datenschema & Datenschutz
 
@@ -93,9 +131,8 @@ pnpm dev     # Vite Dev-Server auf :5173, proxied /api → :3712 (Terminal 3)
 - Geschrieben wird nur in die eigene Analyse-DB `data/stats.db` (gitignored).
 - Das Schema der Analyse-DB ist in [`docs/stats-db-schema.md`](docs/stats-db-schema.md)
   dokumentiert.
-- Es werden keine Daten verlassen den Rechner – keine Telemetrie, keine
-  externen Calls zur Laufzeit (models.dev-Metadaten kommen aus dem
-  npm-Snapshot).
+- Token-Nutzungsdaten verlassen den Rechner nicht. Modellnamen und
+  Metadaten können zur Laufzeit von models.dev geladen werden.
 
 ## Tech-Stack
 

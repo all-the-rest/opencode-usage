@@ -10,12 +10,6 @@ export interface Summary {
   reasoningTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
-  totalCost: number;
-  /**
-   * Referenzpreis-Kosten: Listenpreis-Schätzung aus Token-Mix × Katalogpreisen.
-   * Nie abgerechnet; 0 = kein Listenpreis verfügbar. `totalCost` bleibt real.
-   */
-  referenceCost: number;
   sessionCount: number;
   messageCount: number;
   avgCacheHitRatio: number; // weighted: sum(cache_read)/sum(input+cache_read+cache_write)
@@ -32,9 +26,6 @@ export interface TimeseriesPoint {
   reasoningTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
-  cost: number;
-  /** List-price estimate, never billed; 0 = no list price available. */
-  referenceCost: number;
 }
 
 export interface ModelBreakdownRow {
@@ -50,9 +41,6 @@ export interface ModelBreakdownRow {
   reasoningTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
-  cost: number;
-  /** List-price estimate, never billed; 0 = no list price available. */
-  referenceCost: number;
   cacheHitRatio: number;
 }
 
@@ -67,7 +55,6 @@ export interface ProjectRow {
   reasoningTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
-  cost: number;
   lastActivityAt: number;
 }
 
@@ -84,7 +71,6 @@ export interface SessionRow {
   reasoningTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
-  cost: number;
   cacheHitRatio: number;
   timeCreated: number;
   timeUpdated: number;
@@ -98,7 +84,6 @@ export interface CacheAnalysisPoint {
   msgCount: number;
   cacheHitRatio: number;
   totalTokens: number;
-  cost: number;
 }
 
 export interface CacheAnalysis {
@@ -112,11 +97,44 @@ export interface CacheAnalysis {
   }>;
 }
 
+export type CacheGroupBy = "model" | "provider" | "family";
+
+/**
+ * Sentinel key of the overall ("total") series in cache-trend points. It is
+ * the only non-group key a trend response contains; the client translates it
+ * (i18n `cacheTrendTotal`) instead of displaying a server-provided label, so
+ * the server never hardcodes a localized word. A real group key can never
+ * collide: model keys contain "/", provider/family keys are catalog ids.
+ */
+export const CACHE_TOTAL_KEY = "__total" as const;
+/** Default number of non-total series /api/stats/cache-trend returns. */
+export const CACHE_TREND_DEFAULT_SERIES = 5;
+/** Hard cap: at most this many non-total series are charted/returned. */
+export const CACHE_TREND_MAX_SERIES = 20;
+export interface CacheGroupRow {
+  key: string;
+  label: string;
+  messageCount: number;
+  inputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  cacheHitRatio: number;
+}
+export interface CacheTrendPoint {
+  key: string; // CACHE_TOTAL_KEY for the overall series; otherwise grouping key
+  label: string; // for CACHE_TOTAL_KEY this is the sentinel itself (client translates)
+  day: string;
+  messageCount: number;
+  inputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  cacheHitRatio: number;
+}
+
 export interface HeatmapCell {
   day: string; // YYYY-MM-DD
   hour: number; // 0-23
   msgCount: number;
-  cost: number;
 }
 
 export interface MetaInfo {
@@ -160,7 +178,6 @@ export interface DayDetail {
   reasoningTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
-  cost: number;
   sessionCount: number;
   byHour: Array<{ hour: number; msgCount: number }>;
   byModel: Array<{
@@ -168,13 +185,11 @@ export interface DayDetail {
     modelId: string;
     msgCount: number;
     totalTokens: number;
-    cost: number;
   }>;
   byProject: Array<{
     directory: string;
     msgCount: number;
     totalTokens: number;
-    cost: number;
   }>;
   sessions: SessionRow[]; // an diesem Tag aktualisierte Sessions
 }
@@ -193,7 +208,6 @@ export interface RangeDetail {
   reasoningTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
-  cost: number;
   sessionCount: number;
   byHour: Array<{ hour: number; msgCount: number }>;
   byDay: Array<{ day: string; msgCount: number }>;
@@ -202,13 +216,11 @@ export interface RangeDetail {
     modelId: string;
     msgCount: number;
     totalTokens: number;
-    cost: number;
   }>;
   byProject: Array<{
     directory: string;
     msgCount: number;
     totalTokens: number;
-    cost: number;
   }>;
   sessions: SessionRow[];
 }

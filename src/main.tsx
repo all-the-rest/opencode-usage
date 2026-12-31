@@ -14,6 +14,7 @@ const Dashboard = lazy(() => import("./routes/Dashboard"));
 const Models = lazy(() => import("./routes/Models"));
 const Projects = lazy(() => import("./routes/Projects"));
 const Sessions = lazy(() => import("./routes/Sessions"));
+const Cache = lazy(() => import("./routes/Cache"));
 
 const router = createBrowserRouter([
   {
@@ -24,6 +25,7 @@ const router = createBrowserRouter([
       { path: "models", element: <Models /> },
       { path: "projects", element: <Projects /> },
       { path: "sessions", element: <Sessions /> },
+      { path: "cache", element: <Cache /> },
     ],
   },
 ]);

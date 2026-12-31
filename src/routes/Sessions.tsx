@@ -35,7 +35,6 @@ import {
 import type { CacheAnalysis, SessionRow } from "../lib/types";
 import {
   basename,
-  formatCost,
   formatDate,
   formatInt,
   formatRatio,
@@ -45,8 +44,7 @@ import {
 import { t, useLang, type Lang, type TranslationKey } from "../lib/i18n";
 import { AsyncState, EmptyState } from "../components/Async";
 import { ChartCard } from "../components/ChartCard";
-import { readPeriodParam } from "../components/ProjectFilterBar";
-import { periodRange } from "../lib/period";
+import { periodRange, readPeriodParam } from "../lib/period";
 
 const PAGE = 50;
 
@@ -59,7 +57,7 @@ export default function Sessions() {
   // Global period filter (set via the trend chart); scopes sessions + cache. Null
   // = no period filter (full history).
   const period = readPeriodParam(searchParams);
-  const range = period ? periodRange(period.start, period.unit) : null;
+  const range = period ? periodRange(period) : null;
 
   const [offset, setOffset] = useState(0);
   const [sort, setSort] = useState<SessionSort>("recent");
@@ -67,10 +65,11 @@ export default function Sessions() {
   const [filter, setFilter] = useState("");
   const [minMessages, setMinMessages] = useState(20);
 
-  // Back to page 1 whenever the project scope or period changes.
+  // Back to page 1 whenever the project scope or period range changes —
+  // including a range whose end (periodEnd) changes while start/unit stay put.
   useEffect(() => {
     setOffset(0);
-  }, [project, period?.start, period?.unit]);
+  }, [project, range?.from, range?.to]);
 
   const clearProject = () =>
     setSearchParams(
@@ -316,7 +315,6 @@ type ScatterDatum = {
   y: number;
   title: string | null;
   tokens: number;
-  cost: number;
 };
 
 function ScatterPlot({ data }: { data: CacheAnalysis }) {
@@ -325,7 +323,6 @@ function ScatterPlot({ data }: { data: CacheAnalysis }) {
     y: Math.round(p.cacheHitRatio * 100),
     title: p.title,
     tokens: p.totalTokens,
-    cost: p.cost,
   }));
 
   const pearson = data.pearsonCorrelation;
@@ -422,7 +419,6 @@ function ScatterTooltip({ active, payload }: any) {
       <div>{t("cacheScatterX")}: {formatInt(p.x, "en")}</div>
       <div>{t("cacheScatterY")}: {p.y}%</div>
       <div>{t("colTokens")}: {formatTokens(p.tokens)}</div>
-      <div>{t("kpiCost")}: {formatCost(p.cost)}</div>
     </div>
   );
 }
@@ -538,13 +534,6 @@ function SessionList({
                     </th>
                     <th
                       className="cursor-pointer select-none text-right"
-                      onClick={() => onSortField("cost")}
-                    >
-                      {t("kpiCost")}
-                      {arrow("cost")}
-                    </th>
-                    <th
-                      className="cursor-pointer select-none text-right"
                       onClick={() => onSortField("cacheHitRatio")}
                     >
                       {t("colCacheRatio")}
@@ -652,7 +641,6 @@ function SessionRowItem({
           {basename(row.directory)}
         </td>
         <td className="text-right">{formatInt(row.msgCount, lang)}</td>
-        <td className="text-right">{formatCost(row.cost)}</td>
         <td className="text-right">
           <div
             className="radial-progress text-primary text-[9px]"
@@ -675,7 +663,7 @@ function SessionRowItem({
       </tr>
       {expanded && (
         <tr>
-          <td colSpan={6} className="bg-base-100">
+          <td colSpan={5} className="bg-base-100">
             <SessionDetail row={row} lang={lang} />
           </td>
         </tr>
@@ -707,10 +695,6 @@ function SessionDetail({ row, lang }: { row: SessionRow; lang: Lang }) {
         <div>
           <span className="opacity-60">{t("colMessages")}: </span>
           {formatInt(row.msgCount, lang)}
-        </div>
-        <div>
-          <span className="opacity-60">{t("kpiCost")}: </span>
-          {formatCost(row.cost)}
         </div>
         <div>
           <span className="opacity-60">{t("colDate")}: </span>

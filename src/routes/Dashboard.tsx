@@ -9,7 +9,7 @@
  *  - Stacked token-trend BarChart from getTimeseries() (granularity + groupBy
  *    switches, URL-synced via ?gran= and ?group=; clicking a bar drills into
  *    that day/period)
- *  - Cost-trend LineChart from getTimeseries()
+ *  - Token-trend LineChart from getTimeseries()
  *  - Token-share AreaChart (clicking drills into that day)
  *  - Activity heatmap from getHeatmap() (rows = hours 0-23, columns = weeks;
  *    clicking a cell drills into its busiest day)
@@ -40,7 +40,6 @@ import {
 } from "../lib/api";
 import type { Granularity, GroupBy, HeatmapCell, TimeseriesPoint } from "../lib/types";
 import {
-  formatCost,
   formatDate,
   formatDayMonth,
   formatInt,
@@ -54,7 +53,11 @@ import { t, useLang, getLang, type Lang } from "../lib/i18n";
 import { AsyncState, EmptyState, ErrorState, Spinner } from "../components/Async";
 import { ChartCard } from "../components/ChartCard";
 import { KpiCard } from "../components/KpiCard";
-import { periodRange, type PeriodUnit } from "../lib/period";
+import {
+  periodRangeFromParams,
+  togglePeriodParam,
+  type BucketUnit,
+} from "../lib/period";
 import { paletteColor } from "../components/colors";
 import { OTHER_MANUFACTURER } from "../lib/manufacturers";
 import ShareDialog, {
@@ -79,9 +82,9 @@ const CATCHER_KEY = "__click";
 
 /**
  * X-Achsen-/Label-Formatierung passend zur Auflösung — von allen
- * Dashboard-Zeitverlauf-Charts gemeinsam genutzt (Token-Trend, Kosten-
- * verlauf, Token-Anteile): „Gesamt" → Pseudo-Bucket-Label, Tag → Kurzdatum,
- * Woche/Monat → Monat(sstart). Vorher nutzten Kosten-/Anteils-Chart immer
+ * Dashboard-Zeitverlauf-Charts gemeinsam genutzt (Token-Trend und
+ * Token-Anteile): „Gesamt" → Pseudo-Bucket-Label, Tag → Kurzdatum,
+ * Woche/Monat → Monat(sstart). Vorher nutzte der Anteils-Chart immer
  * Tages-Labels, auch bei Woche/Monat.
  */
 function granTickFmt(g: Granularity): (day: string) => string {
@@ -113,9 +116,6 @@ function foldReasoningIntoOutput(
 
 type Row = Record<string, number | string>;
 
-/** Global period filter: selected bucket start ("YYYY-MM-DD") + its unit. */
-const PERIOD_PARAM = "period";
-const PPERIOD_PARAM = "pperiod";
 /** URL param for the token-trend granularity (?gran=day|week|month|all). */
 const GRAN_PARAM = "gran";
 /** URL param for the token-trend grouping (?group=total|provider|…). */
@@ -171,21 +171,12 @@ export default function Dashboard() {
   // URL — only explicit user interaction writes params.
   const [searchParams, setSearchParams] = useSearchParams();
   const project = readProjectParam(searchParams);
-  // Globaler Zeitraum-Filter: ?period=<start>&pperiod=<day|week|month>.
+  // Global date filter: bucket drill-down or explicit range (see lib/period).
   // Ein crafted Wert (z. B. ?period=summary) würde sonst als Key-Fragment
-  // fremde Sibling-Keys kollidieren (gleiche Bugklasse wie Ghost-Charts).
-  const periodRaw = searchParams.get(PERIOD_PARAM);
-  const pperiodRaw = searchParams.get(PPERIOD_PARAM);
-  const periodUnit: PeriodUnit | null =
-    pperiodRaw === "day" || pperiodRaw === "week" || pperiodRaw === "month"
-      ? pperiodRaw
-      : null;
-  const period =
-    periodRaw != null && /^\d{4}-\d{2}-\d{2}$/.test(periodRaw) && periodUnit
-      ? periodRaw
-      : null;
+  // fremde Sibling-Keys kollidieren (gleiche Bugklasse wie Ghost-Charts) —
+  // readPeriodParam validates calendar dates + unit before anything uses them.
   // Explicit from/to window for the selected period; null = no global filter.
-  const range = period && periodUnit ? periodRange(period, periodUnit) : null;
+  const range = periodRangeFromParams(searchParams);
   const granularity = parseEnumParam(
     searchParams.get(GRAN_PARAM),
     GRANULARITIES,
@@ -222,16 +213,8 @@ export default function Dashboard() {
    * the trend chart's `day` field) and `unit` its granularity. Clicking the
    * already-selected period clears it again. Preserves all other query params.
    */
-  const togglePeriod = (start: string, unit: PeriodUnit) => {
-    const params = new URLSearchParams(searchParams);
-    if (period === start && periodUnit === unit) {
-      params.delete(PERIOD_PARAM);
-      params.delete(PPERIOD_PARAM);
-    } else {
-      params.set(PERIOD_PARAM, start);
-      params.set(PPERIOD_PARAM, unit);
-    }
-    setSearchParams(params);
+  const togglePeriod = (start: string, unit: BucketUnit) => {
+    setSearchParams(togglePeriodParam(searchParams, { start, unit }));
   };
 
   /** Write a filter param while preserving all other query params. */
@@ -312,8 +295,7 @@ export default function Dashboard() {
         />
       )}
 
-      {/* Globale Auflösung: steuert ALLE Daten-Charts (Zeitverlauf,
-          Kostenverlauf, Token-Anteile) — nicht nur den Token-Zeitverlauf. */}
+      {/* Globale Auflösung steuert die Token-Charts. */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <GranularitySwitch
           value={granularity}
@@ -327,7 +309,7 @@ export default function Dashboard() {
           Tag=heute, Woche=aktuelle KW (Mo–So), Monat=laufender Monat,
           All=gesamte Historie (kein from/to). */}
       <SummaryKpis
-        key={`summary|${granularity}-${period ?? "all"}-${project ?? "all"}`}
+        key={`summary|${granularity}-${range?.from ?? "all"}-${range?.to ?? ""}-${project ?? "all"}`}
         granularity={granularity}
         project={project}
         from={range?.from}
@@ -335,30 +317,20 @@ export default function Dashboard() {
       />
 
       <TokenTrendChart
-        key={`trend|${granularity}-${groupBy}-${project ?? "all"}`}
+        key={`trend|${granularity}-${groupBy}-${range?.from ?? ""}-${range?.to ?? ""}-${project ?? "all"}`}
         granularity={granularity}
         groupBy={groupBy}
         project={project}
+        from={range?.from}
+        to={range?.to}
         onGroupBy={(g) => setFilterParam(GROUP_PARAM, g)}
         onSelectDay={(d) => {
           if (granularity !== "all") togglePeriod(d, granularity);
         }}
       />
 
-      {/* The selected period is a GLOBAL drill-down: the trend chart stays the
-          full overview + navigator, while every other panel below reflects the
-          chosen period (KPIs, cost/share/heatmap here; Sessions/Models/Projects
-          on their own routes). The chip in the global filter bar clears it. */}
-      <CostTrendChart
-        key={`cost|${granularity}-${period ?? "all"}-${project ?? "all"}`}
-        granularity={granularity}
-        project={project}
-        from={range?.from}
-        to={range?.to}
-      />
-
       <TokenShareChart
-        key={`share|${granularity}-${period ?? "all"}-${project ?? "all"}`}
+        key={`share|${granularity}-${range?.from ?? "all"}-${range?.to ?? ""}-${project ?? "all"}`}
         granularity={granularity}
         project={project}
         from={range?.from}
@@ -372,7 +344,7 @@ export default function Dashboard() {
           keinen „all“-Bucket darstellen; die 24-Wochen-Kappe bleibt also
           auch bei gran=all aktiv (Audit-Runde 4, Gap 3). */}
       <HeatmapCard
-        key={`heatmap|${period ?? "all"}-${project ?? "all"}`}
+        key={`heatmap|${range?.from ?? "all"}-${range?.to ?? ""}-${project ?? "all"}`}
         project={project}
         from={range?.from}
         to={range?.to}
@@ -462,13 +434,8 @@ function SummaryKpis({
   }
 
   return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
       <KpiCard label={t("kpiTotalTokens")} value={formatTokens(s.totalTokens)} />
-      <KpiCard
-        label={t("kpiCost")}
-        value={formatCost(s.totalCost)}
-        hint={t("kpiCostReferenceHint", { value: formatCost(s.referenceCost) })}
-      />
       <KpiCard label={t("kpiSessions")} value={formatInt(s.sessionCount, lang)} />
       <KpiCard label={t("kpiMessages")} value={formatInt(s.messageCount, lang)} />
       <KpiCard
@@ -612,17 +579,21 @@ function TokenTrendChart({
   granularity,
   groupBy,
   project,
+  from,
+  to,
   onGroupBy,
   onSelectDay,
 }: {
   granularity: Granularity;
   groupBy: GroupBy;
   project?: string;
+  from?: string;
+  to?: string;
   onGroupBy: (g: GroupBy) => void;
   onSelectDay: (day: string) => void;
 }) {
   const api = usePoll((signal) =>
-    getTimeseries(granularity, groupBy, signal, { project }),
+    getTimeseries(granularity, groupBy, signal, { project, from, to }),
   );
   // "all" ist ein Pseudo-Bucket ohne reales Datum → kein Drilldown.
   const canDrillDown = granularity !== "all";
@@ -810,128 +781,6 @@ function TokenTrendTooltip({
         {t("cardTotal")}: {formatTokens(total)}
       </div>
     </div>
-  );
-}
-
-function CostTrendChart({
-  granularity,
-  project,
-  from,
-  to,
-}: {
-  granularity: Granularity;
-  project?: string;
-  from?: string;
-  to?: string;
-}) {
-  // When a period is selected globally, drill this chart into that period at day
-  // granularity (the trend chart above stays the full overview navigator).
-  const scoped = from != null && to != null;
-  const g = scoped ? "day" : granularity;
-  const api = usePoll((signal) =>
-    getTimeseries(g, "total", signal, { project, from, to }),
-  );
-  const tickFmt = granTickFmt(g);
-
-  return (
-    <ChartCard
-      title={t("chartCostTrend")}
-      height={260}
-      empty={(api.data?.points?.length ?? 0) === 0}
-    >
-      <AsyncState loading={api.loading} error={api.error} onRetry={api.refetch}>
-        {(() => {
-          const pts = api.data?.points ?? [];
-          if (pts.length === 0) return <EmptyState />;
-          // Reale Kosten und Referenzpreis-Schätzung bleiben getrennt — die
-          // zweite Serie ersetzt nie die erste.
-          const byDay = new Map<string, { cost: number; referenceCost: number }>();
-          for (const p of pts) {
-            const row = byDay.get(p.day) ?? { cost: 0, referenceCost: 0 };
-            row.cost += p.cost;
-            row.referenceCost += p.referenceCost;
-            byDay.set(p.day, row);
-          }
-          const rows = [...byDay.entries()].map(([day, v]) => ({
-            day,
-            cost: v.cost,
-            referenceCost: v.referenceCost,
-          }));
-          return (
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={rows} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" className="stroke-base-300" />
-              <XAxis
-                dataKey="day"
-                tickFormatter={tickFmt}
-                fontSize={11}
-                interval="preserveStartEnd"
-              />
-              <YAxis
-                tickFormatter={(v) => formatCost(Number(v))}
-                fontSize={11}
-                width={56}
-              />
-              <Tooltip
-                formatter={(value, name) =>
-                  `${String(name ?? "")}: ${formatCost(Number(value ?? 0))}`
-                }
-                labelFormatter={(l) => tickFmt(String(l))}
-              />
-              <Legend content={<CostTrendLegend />} />
-              <Bar
-                dataKey="cost"
-                name={t("kpiCost")}
-                fill="var(--color-primary)"
-                radius={[2, 2, 0, 0]}
-              />
-              <Bar
-                dataKey="referenceCost"
-                name={t("seriesCostReference")}
-                fill="var(--color-secondary)"
-                fillOpacity={0.55}
-                stroke="var(--color-secondary)"
-                strokeDasharray="4 2"
-                radius={[2, 2, 0, 0]}
-              />
-              </BarChart>
-            </ResponsiveContainer>
-          );
-        })()}
-      </AsyncState>
-    </ChartCard>
-  );
-}
-
-/**
- * Legende des Kostenverlaufs: Realwert vs. Referenzpreis-Schätzung. Eigene
- * Content-Komponente wie bei den anderen Charts (Recharts 3 rendert
- * Default-Legenden ohne Abstand und ohne Zeichenerklärung für die
- * gestrichelte Referenz-Serie).
- */
-function CostTrendLegend({ payload }: any) {
-  const visible = (payload ?? []).filter((e: any) => e.value != null);
-  if (visible.length === 0) return null;
-  return (
-    <ul className="flex flex-wrap justify-center gap-x-3 gap-y-1 text-xs">
-      {visible.map((e: any) => (
-        <li
-          key={e.dataKey ?? e.value}
-          className="inline-flex items-center gap-1.5"
-        >
-          <span
-            className="inline-block h-2 w-3 rounded-sm"
-            style={{
-              backgroundColor: e.color,
-              ...(e.dataKey === "referenceCost"
-                ? { border: "1px dashed currentColor" }
-                : {}),
-            }}
-          />
-          <span>{e.value}</span>
-        </li>
-      ))}
-    </ul>
   );
 }
 

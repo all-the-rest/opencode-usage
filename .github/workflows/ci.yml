@@ -29,6 +29,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm test:prune
-      - run: pnpm test:period
+      # Contract tests: cache ratio + metadata family + period (unit +
+      # property) + cache group/trend alignment + server date-range validation.
+      - run: pnpm test:contract
         env:
           TZ: Europe/Vienna

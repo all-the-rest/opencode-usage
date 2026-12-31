@@ -15,14 +15,14 @@
     "watch": "tsx scripts/watch.ts",
     "prune-source": "tsx scripts/prune-source.ts",
     "test:prune": "tsx scripts/test-prune.ts",
-    "test:pricing": "tsx scripts/test-catalog-pricing.ts",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "start": "tsx server/index.ts",
     "start:prod": "NODE_ENV=production tsx server/index.ts",
     "test:screenshots": "playwright test -c playwright.screenshots.config.ts",
     "test:binding": "tsx --test tests/binding.test.ts",
-    "test:period": "node --import tsx --test tests/period.property.test.ts"
+    "test:period": "node --import tsx --test tests/period.property.test.ts",
+    "test:contract": "node --import tsx --test tests/cache-hit-ratio.test.ts tests/metadata-family.test.ts tests/period.test.ts tests/period.property.test.ts tests/cache-groups.test.ts tests/date-range.test.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.8",

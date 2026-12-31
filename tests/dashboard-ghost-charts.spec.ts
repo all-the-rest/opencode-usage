@@ -12,13 +12,13 @@
  *
  * Covered here:
  *  1. ≥14 alternating group-by/granularity clicks keep `.recharts-wrapper`
- *     at exactly 3 (token trend + cost trend + token share; the heatmap is a
+ *     at exactly 2 (token trend + token share; the heatmap is a
  *     CSS grid, not a Recharts chart).
  *  2. No duplicated KPI card ("Gesamt-Tokens") and no duplicated card title
  *     ("Token-Anteile") in the DOM.
  *  3. Clicking a bar sets the global period filter (?period=YYYY-MM-DD&
  *     pperiod=day): the drill-down is INTEGRATED (no separate card, chart count
- *     stays at 3), a "Zeitraum:" chip appears in the filter bar, and its ✕
+ *     stays at 2), a "Zeitraum:" chip appears in the filter bar, and its ✕
  *     clears the filter again.
  *  4. URL state restore: /?gran=week&group=provider restores both switches.
  *
@@ -28,7 +28,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 /** Charts on a loaded dashboard WITHOUT the day drill-down. */
-const BASE_WRAPPER_COUNT = 3;
+const BASE_WRAPPER_COUNT = 2;
 
 let page: Page;
 
@@ -58,7 +58,7 @@ async function clickGran(label: string): Promise<void> {
   await globalGranSwitch().getByRole("button", { name: label }).click();
 }
 
-test("group/resolution switches keep exactly 3 .recharts-wrapper nodes (>14 clicks)", async () => {
+test("group/resolution switches keep exactly 2 .recharts-wrapper nodes (>14 clicks)", async () => {
   const wrappers = page.locator(".recharts-wrapper");
 
   // Alternating group-by (in-card) / granularity (global) clicks. Every label
@@ -84,7 +84,7 @@ test("group/resolution switches keep exactly 3 .recharts-wrapper nodes (>14 clic
   for (const [i, [click, label]] of sequence.entries()) {
     await click();
     // Auto-retries through the transient loading swap (chart unmounts while
-    // the new fetch is in flight) — but must SETTLE at exactly 3. A leftover
+    // the new fetch is in flight) — but must SETTLE at exactly 2. A leftover
     // ghost wrapper makes this fail with "received 4".
     await expect(wrappers).toHaveCount(BASE_WRAPPER_COUNT);
     // eslint-disable-next-line no-console
@@ -105,25 +105,38 @@ test("bar click sets ?period=…&pperiod=day; integrated drill-down; chip ✕ cl
   ).toBeAttached({ timeout: 15_000 });
   // Click the tallest visible bar of the token-trend chart via real mouse
   // events (zero-height segments of stacked series are skipped).
-  const target = await trendCard()
-    .locator(".recharts-bar-rectangle path")
-    .evaluateAll((els) => {
-      let best: { x: number; y: number } | null = null;
-      let bestH = 0;
-      for (const el of els) {
-        const r = el.getBoundingClientRect();
-        if (r.width >= 2 && r.height > bestH) {
-          bestH = r.height;
-          best = { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-        }
-      }
-      return best;
-    });
+  // Poll until a bar has actually animated to a visible size — measuring
+  // during the entry animation yields height-0 rects.
+  let target: { x: number; y: number } | null = null;
+  await expect
+    .poll(async () => {
+      target = await trendCard()
+        .locator(".recharts-bar-rectangle path")
+        .evaluateAll((els) => {
+          let bestEl: Element | null = null;
+          let bestH = 0;
+          for (const el of els) {
+            const r = el.getBoundingClientRect();
+            if (r.width >= 2 && r.height > bestH) {
+              bestH = r.height;
+              bestEl = el;
+            }
+          }
+          if (!bestEl) return null;
+          // The trend chart sits below the fold — scroll it into the
+          // viewport so the real mouse click actually lands on the bar.
+          bestEl.scrollIntoView({ block: "center" });
+          const r = bestEl.getBoundingClientRect();
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+        });
+      return target;
+    }, { timeout: 15_000 })
+    .not.toBeNull();
   expect(target, "token-trend chart should have a visible bar").not.toBeNull();
   await page.mouse.click(target!.x, target!.y);
 
   // The drill-down is now INTEGRATED (no separate card): the global period
-  // filter is set, the chip appears in the filter bar, chart count stays 3.
+  // filter is set, the chip appears in the filter bar, chart count stays 2.
   await expect(page).toHaveURL(/([?&])period=\d{4}-\d{2}-\d{2}/);
   await expect(page).toHaveURL(/([?&])pperiod=day/);
   await expect(page.locator(".recharts-wrapper")).toHaveCount(BASE_WRAPPER_COUNT);

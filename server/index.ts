@@ -5,8 +5,8 @@
  * through the endpoints defined in ../src/lib/types.ts and, when a production
  * build exists, the static frontend from dist/ with SPA fallback.
  *
- * Contract note: the response shapes below are dictated by src/lib/types.ts.
- * That file is NOT modified here; any proposed changes are noted in the report.
+ * The response shapes below follow the shared API contracts in
+ * ../src/lib/types.ts.
  */
 import { Hono, type Context } from "hono";
 import { serve } from "@hono/node-server";
@@ -28,7 +28,6 @@ import {
   refreshLiveCatalog,
   startCatalogRefresh,
   catalogStatus,
-  referenceCostFor,
 } from "./metadata";
 import {
   getShareData,
@@ -40,6 +39,15 @@ import {
   type ShareTheme,
 } from "./share";
 import { detectManufacturer } from "../src/lib/manufacturers";
+import { isDateString } from "../src/lib/period";
+import { readRange } from "./dateRange";
+import {
+  buildCacheGroups,
+  buildCacheTrend,
+  isValidCacheGroupBy,
+  makeCacheGroupResolver,
+  toCacheGroupRows,
+} from "./cacheGroups";
 import type {
   Summary,
   TimeseriesPoint,
@@ -49,6 +57,7 @@ import type {
   SessionRow,
   CacheAnalysis,
   CacheAnalysisPoint,
+  CacheGroupBy,
   HeatmapCell,
   MetaInfo,
   Granularity,
@@ -91,30 +100,11 @@ function projectFilter(
   };
 }
 
-/**
- * Optional date-range query params (from/to, YYYY-MM-DD, local time). Returns
- * `ok: false` when only one is present or the format is invalid — callers then
- * respond 400. `hasRange` is true only when BOTH bounds are valid.
- */
-function readRange(c: Context): {
-  from: string | null;
-  to: string | null;
-  ok: boolean;
-} {
-  const from = c.req.query("from");
-  const to = c.req.query("to");
-  const ok =
-    (from == null || /^\d{4}-\d{2}-\d{2}$/.test(from)) &&
-    (to == null || /^\d{4}-\d{2}-\d{2}$/.test(to));
-  return { from: from ?? null, to: to ?? null, ok };
-}
-
 // ---------------------------------------------------------------------------
 // GET /api/stats/summary
 // ---------------------------------------------------------------------------
 interface SummaryRow {
   messageCount: number | null;
-  totalCost: number | null;
   inputTokens: number | null;
   outputTokens: number | null;
   reasoningTokens: number | null;
@@ -125,33 +115,26 @@ interface SummaryRow {
   sessionCount: number | null;
 }
 
-function validateDate(v: string | undefined): v is string {
-  return v != null && /^\d{4}-\d{2}-\d{2}$/.test(v);
-}
-
 app.get("/api/stats/summary", (c) =>
   handleApi(c, (db) => {
     const { sql, params } = projectFilter(c.req.query("project"));
 
-    // Optional range (YYYY-MM-DD, local time). Used by the dashboard KPIs to
-    // scope to the current month. Without both params the result is all-time.
-    const from = c.req.query("from");
-    const to = c.req.query("to");
-    if ((from != null || to != null) && (!validateDate(from) || !validateDate(to))) {
-      return c.json({ error: "invalid from/to, expected YYYY-MM-DD" }, 400);
-    }
-    const hasRange = from != null && to != null;
+    // Optional range (YYYY-MM-DD, local time = readRange contract). Used by
+    // the dashboard KPIs to scope to the current month. Without both params
+    // the result is all-time; an incomplete/invalid pair is a 400.
+    const r = readRange(c);
+    if (!r.ok) return c.json({ error: "invalid from/to, expected YYYY-MM-DD" }, 400);
+    const hasRange = r.range != null;
     const rangeSql = hasRange
       ? " AND date(m.time_created / 1000, 'unixepoch', 'localtime') BETWEEN ? AND ?"
       : "";
-    const rangeParams = hasRange ? [from!, to!] : [];
+    const rangeParams = hasRange ? [r.range!.from, r.range!.to] : [];
 
     const row = (
       sql
         ? db
             .prepare(
               `SELECT COUNT(*) AS messageCount,
-                SUM(m.cost) AS totalCost,
                 SUM(m.tokens_input) AS inputTokens,
                 SUM(m.tokens_output) AS outputTokens,
                 SUM(m.tokens_reasoning) AS reasoningTokens,
@@ -168,7 +151,6 @@ app.get("/api/stats/summary", (c) =>
         : db
             .prepare(
               `SELECT COUNT(*) AS messageCount,
-                SUM(cost) AS totalCost,
                 SUM(tokens_input) AS inputTokens,
                 SUM(tokens_output) AS outputTokens,
                 SUM(tokens_reasoning) AS reasoningTokens,
@@ -189,42 +171,6 @@ app.get("/api/stats/summary", (c) =>
     const cacheRead = num(row?.cacheReadTokens);
     const cacheWrite = num(row?.cacheWriteTokens);
 
-    // Referenzpreis-Schätzung: gleiche Projekt-/Zeitraum-Filter wie die
-    // eigentliche Summary, aber grouping nach (provider_id, model_id), weil
-    // Listenpreise modellspezifisch sind. Additiv — `totalCost` bleibt unberührt.
-    const costGroups = db
-      .prepare(
-        `SELECT m.provider_id AS provider_id, m.model_id AS model_id,
-                SUM(m.tokens_input) AS inputTokens,
-                SUM(m.tokens_output) AS outputTokens,
-                SUM(m.tokens_reasoning) AS reasoningTokens,
-                SUM(m.cache_read) AS cacheReadTokens,
-                SUM(m.cache_write) AS cacheWriteTokens
-          FROM messages m
-          ${sql ? "JOIN sessions_agg s ON s.session_id = m.session_id" : ""}
-          WHERE 1=1${sql}${rangeSql}
-          GROUP BY m.provider_id, m.model_id`,
-      )
-      .all(...params, ...rangeParams) as Array<{
-      provider_id: string;
-      model_id: string;
-      inputTokens: number;
-      outputTokens: number;
-      reasoningTokens: number;
-      cacheReadTokens: number;
-      cacheWriteTokens: number;
-    }>;
-    let referenceCost = 0;
-    for (const g of costGroups) {
-      referenceCost += referenceCostFor(g.provider_id, g.model_id, {
-        inputTokens: num(g.inputTokens),
-        outputTokens: num(g.outputTokens),
-        reasoningTokens: num(g.reasoningTokens),
-        cacheReadTokens: num(g.cacheReadTokens),
-        cacheWriteTokens: num(g.cacheWriteTokens),
-      });
-    }
-
     const summary: Summary = {
       // Menschliche Entscheidung (2026-08-21): Gesamt-Tokens inkl. Cache Read,
       // konsistent mit Token-Zeitverlauf/-Tooltip.
@@ -234,9 +180,6 @@ app.get("/api/stats/summary", (c) =>
       reasoningTokens: reasoning,
       cacheReadTokens: cacheRead,
       cacheWriteTokens: cacheWrite,
-      totalCost: num(row?.totalCost),
-      // Listenpreis-Schätzung, nie abgerechnet; 0 = kein Listenpreis verfügbar.
-      referenceCost,
       sessionCount: num(row?.sessionCount),
       messageCount: num(row?.messageCount),
       avgCacheHitRatio: cacheHitRatio(input, cacheRead, cacheWrite),
@@ -260,7 +203,6 @@ interface DailyAggRow {
   reasoning_tokens: number;
   cache_read: number;
   cache_write: number;
-  cost: number;
 }
 
 /** Truncate a YYYY-MM-DD day string into the requested granularity bucket. */
@@ -316,13 +258,13 @@ app.get("/api/stats/timeseries", (c) =>
     const { sql, params } = projectFilter(c.req.query("project"));
     const r = readRange(c);
     if (!r.ok) return c.json({ error: "invalid from/to, expected YYYY-MM-DD" }, 400);
-    const hasRange = r.from != null && r.to != null;
+    const hasRange = r.range != null;
     const rangeSql = hasRange ? " AND day BETWEEN ? AND ?" : "";
-    const rangeParams = hasRange ? [r.from!, r.to!] : [];
+    const rangeParams = hasRange ? [r.range!.from, r.range!.to] : [];
     const rows = db
       .prepare(
         `SELECT day, provider_id, model_id, msg_count, input_tokens,
-                output_tokens, reasoning_tokens, cache_read, cache_write, cost
+                output_tokens, reasoning_tokens, cache_read, cache_write
           FROM daily_agg
           WHERE 1=1${sql}${rangeSql}`,
       )
@@ -333,19 +275,6 @@ app.get("/api/stats/timeseries", (c) =>
       const period = bucketDay(r.day, granularity);
       const key = groupKeyValue(r, groupBy);
       const id = period + "\u0000" + key;
-      // Pro Daily-Agg-Row (und damit pro Provider/Modell) aus dem Token-Mix
-      // schätzen, erst danach in den Zeitbucket zusammenfassen.
-      const rowReferenceCost = referenceCostFor(
-        r.provider_id,
-        r.model_id,
-        {
-          inputTokens: r.input_tokens,
-          outputTokens: r.output_tokens,
-          reasoningTokens: r.reasoning_tokens,
-          cacheReadTokens: r.cache_read,
-          cacheWriteTokens: r.cache_write,
-        },
-      );
       const existing = acc.get(id);
       if (existing) {
         existing.msgCount += r.msg_count;
@@ -354,8 +283,6 @@ app.get("/api/stats/timeseries", (c) =>
         existing.reasoningTokens += r.reasoning_tokens;
         existing.cacheReadTokens += r.cache_read;
         existing.cacheWriteTokens += r.cache_write;
-        existing.cost += r.cost;
-        existing.referenceCost += rowReferenceCost;
       } else {
         acc.set(id, {
           day: period,
@@ -366,8 +293,6 @@ app.get("/api/stats/timeseries", (c) =>
           reasoningTokens: r.reasoning_tokens,
           cacheReadTokens: r.cache_read,
           cacheWriteTokens: r.cache_write,
-          cost: r.cost,
-          referenceCost: rowReferenceCost,
         });
       }
     }
@@ -375,7 +300,7 @@ app.get("/api/stats/timeseries", (c) =>
     const points = Array.from(acc.values()).sort((a, b) =>
       a.day === b.day ? a.key.localeCompare(b.key) : a.day.localeCompare(b.day),
     );
-    const filled = fillMissingBuckets(points, granularity, groupBy, hasRange ? { from: r.from!, to: r.to! } : null);
+    const filled = fillMissingBuckets(points, granularity, groupBy, r.range);
     const response: TimeseriesResponse = { points: filled };
     return c.json(response);
   }),
@@ -437,8 +362,6 @@ function zeroPoint(day: string, key: string): TimeseriesPoint {
     reasoningTokens: 0,
     cacheReadTokens: 0,
     cacheWriteTokens: 0,
-    cost: 0,
-    referenceCost: 0,
   };
 }
 
@@ -459,7 +382,7 @@ function expectedBucketsForRange(
   to: string,
   granularity: Granularity,
 ): string[] {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return [];
+  if (!isDateString(from) || !isDateString(to)) return [];
   if (from > to) return [];
   const out: string[] = [];
   const seen = new Set<string>();
@@ -540,7 +463,6 @@ interface ModelAggRow {
   reasoningTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
-  cost: number;
 }
 
 app.get("/api/stats/models", (c) =>
@@ -548,9 +470,9 @@ app.get("/api/stats/models", (c) =>
     const { sql, params } = projectFilter(c.req.query("project"));
     const r = readRange(c);
     if (!r.ok) return c.json({ error: "invalid from/to, expected YYYY-MM-DD" }, 400);
-    const hasRange = r.from != null && r.to != null;
+    const hasRange = r.range != null;
     const rangeSql = hasRange ? " AND day BETWEEN ? AND ?" : "";
-    const rangeParams = hasRange ? [r.from!, r.to!] : [];
+    const rangeParams = hasRange ? [r.range!.from, r.range!.to] : [];
     const rows = db
       .prepare(
         `SELECT provider_id, model_id,
@@ -559,8 +481,7 @@ app.get("/api/stats/models", (c) =>
                 SUM(output_tokens) AS outputTokens,
                 SUM(reasoning_tokens) AS reasoningTokens,
                 SUM(cache_read) AS cacheReadTokens,
-                SUM(cache_write) AS cacheWriteTokens,
-                SUM(cost) AS cost
+                SUM(cache_write) AS cacheWriteTokens
           FROM daily_agg
           WHERE 1=1${sql}${rangeSql}
           GROUP BY provider_id, model_id`,
@@ -582,15 +503,6 @@ app.get("/api/stats/models", (c) =>
         reasoningTokens: r.reasoningTokens,
         cacheReadTokens: r.cacheReadTokens,
         cacheWriteTokens: r.cacheWriteTokens,
-        cost: r.cost,
-        // Listenpreis-Schätzung (nie abgerechnet) aus dem Token-Mix dieses Modells.
-        referenceCost: referenceCostFor(r.provider_id, r.model_id, {
-          inputTokens: r.inputTokens,
-          outputTokens: r.outputTokens,
-          reasoningTokens: r.reasoningTokens,
-          cacheReadTokens: r.cacheReadTokens,
-          cacheWriteTokens: r.cacheWriteTokens,
-        }),
         cacheHitRatio: cacheHitRatio(
           r.inputTokens,
           r.cacheReadTokens,
@@ -599,25 +511,103 @@ app.get("/api/stats/models", (c) =>
       };
     });
 
-    result.sort((a, b) => b.cost - a.cost);
+    result.sort((a, b) => b.inputTokens + b.outputTokens + b.reasoningTokens + b.cacheReadTokens -
+      (a.inputTokens + a.outputTokens + a.reasoningTokens + a.cacheReadTokens));
     return c.json(result);
+  }),
+);
+
+// Weighted cache hit rates. Ratios are calculated from aggregated token sums,
+// never by averaging per-message or per-model percentages.
+//
+// Both cache endpoints share ONE group resolver (makeCacheGroupResolver), so
+// a group key in /cache-groups is always the same key in /cache-trend:
+//   model    -> "providerId/modelId", label "Provider / Model"
+//   provider -> providerId,           label provider display name
+//   family   -> familyKey(...) (the established timeseries family grouping),
+//               label = that family key
+// The resolver caches model metadata per request: a model appearing on many
+// days is resolved once, not once per day row. No cross-request cache —
+// stats.db changes under the watcher, so per-request is the safe bound.
+
+app.get("/api/stats/cache-groups", (c) =>
+  handleApi(c, (db) => {
+    const groupBy = c.req.query("groupBy") as CacheGroupBy | undefined;
+    if (!isValidCacheGroupBy(groupBy))
+      return c.json({ error: "groupBy must be model, provider or family" }, 400);
+    const { sql, params } = projectFilter(c.req.query("project"));
+    const r = readRange(c);
+    if (!r.ok) return c.json({ error: "invalid from/to, expected YYYY-MM-DD" }, 400);
+    const rangeSql = r.range ? " AND day BETWEEN ? AND ?" : "";
+    const rows = db.prepare(
+      `SELECT provider_id, model_id, SUM(msg_count) AS messageCount,
+              SUM(input_tokens) AS inputTokens, SUM(cache_read) AS cacheReadTokens,
+              SUM(cache_write) AS cacheWriteTokens
+       FROM daily_agg WHERE 1=1${sql}${rangeSql}
+       GROUP BY provider_id, model_id`,
+    ).all(...params, ...(r.range ? [r.range.from, r.range.to] : [])) as Array<{
+      provider_id: string; model_id: string; messageCount: number;
+      inputTokens: number; cacheReadTokens: number; cacheWriteTokens: number;
+    }>;
+    const groups = toCacheGroupRows(
+      buildCacheGroups(rows, makeCacheGroupResolver(groupBy)),
+    );
+    return c.json(groups.sort((a, b) => b.cacheHitRatio - a.cacheHitRatio));
+  }),
+);
+
+app.get("/api/stats/cache-trend", (c) =>
+  handleApi(c, (db) => {
+    const rawGroupBy = c.req.query("groupBy");
+    if (!isValidCacheGroupBy(rawGroupBy)) {
+      return c.json({ error: "groupBy must be model, provider or family" }, 400);
+    }
+    const groupBy = rawGroupBy;
+    const { sql, params } = projectFilter(c.req.query("project"));
+    const r = readRange(c);
+    if (!r.ok) return c.json({ error: "invalid from/to, expected YYYY-MM-DD" }, 400);
+    // Bounded response (see server/cacheGroups.ts): no `series` param returns
+    // the top-K groups by volume (default 5) plus the per-day total;
+    // ?series=<key> repeated returns exactly those groups (empty value =
+    // explicit none), capped at CACHE_TREND_MAX_SERIES by volume.
+    const series = c.req.queries("series");
+    const rawLimit = c.req.query("limit");
+    const parsedLimit = rawLimit != null ? Number(rawLimit) : NaN;
+    const limit = Number.isFinite(parsedLimit) ? parsedLimit : undefined;
+    const rangeSql = r.range ? " AND day BETWEEN ? AND ?" : "";
+    const rows = db.prepare(
+      `SELECT day, provider_id, model_id,
+              SUM(msg_count) AS messageCount, SUM(input_tokens) AS inputTokens,
+              SUM(cache_read) AS cacheReadTokens, SUM(cache_write) AS cacheWriteTokens
+       FROM daily_agg WHERE 1=1${sql}${rangeSql}
+       GROUP BY day, provider_id, model_id ORDER BY day`,
+    ).all(...params, ...(r.range ? [r.range.from, r.range.to] : [])) as Array<{
+      day: string; provider_id: string; model_id: string;
+      messageCount: number; inputTokens: number;
+      cacheReadTokens: number; cacheWriteTokens: number;
+    }>;
+    const points = buildCacheTrend(rows, makeCacheGroupResolver(groupBy), {
+      selectedKeys: series ?? null,
+      limit,
+    });
+    return c.json(points);
   }),
 );
 
 // ---------------------------------------------------------------------------
 // GET /api/stats/projects — projects = directories (per user decision):
-// aggregated from sessions_agg GROUP BY directory, ordered by cost desc.
+// aggregated from sessions_agg GROUP BY directory, ordered by token volume.
 // ---------------------------------------------------------------------------
 app.get("/api/stats/projects", (c) =>
   handleApi(c, (db) => {
     const { sql, params } = projectFilter(c.req.query("project"));
     const r = readRange(c);
     if (!r.ok) return c.json({ error: "invalid from/to, expected YYYY-MM-DD" }, 400);
-    const hasRange = r.from != null && r.to != null;
+    const hasRange = r.range != null;
     const rangeSql = hasRange
       ? " AND date(time_updated / 1000, 'unixepoch', 'localtime') BETWEEN ? AND ?"
       : "";
-    const rangeParams = hasRange ? [r.from!, r.to!] : [];
+    const rangeParams = hasRange ? [r.range!.from, r.range!.to] : [];
     const rows = db
       .prepare(
         `SELECT directory,
@@ -628,12 +618,11 @@ app.get("/api/stats/projects", (c) =>
                 SUM(reasoning_tokens) AS reasoning_tokens,
                 SUM(cache_read) AS cache_read,
                 SUM(cache_write) AS cache_write,
-                SUM(cost) AS cost,
                 MAX(time_updated) AS last_activity_at
           FROM sessions_agg
           WHERE 1=1${sql}${rangeSql}
           GROUP BY directory
-          ORDER BY cost DESC`,
+          ORDER BY (input_tokens + output_tokens + reasoning_tokens + cache_read) DESC`,
       )
       .all(...params, ...rangeParams) as Array<{
       directory: string;
@@ -644,7 +633,6 @@ app.get("/api/stats/projects", (c) =>
       reasoning_tokens: number;
       cache_read: number;
       cache_write: number;
-      cost: number;
       last_activity_at: number;
     }>;
 
@@ -659,7 +647,6 @@ app.get("/api/stats/projects", (c) =>
       reasoningTokens: r.reasoning_tokens,
       cacheReadTokens: r.cache_read,
       cacheWriteTokens: r.cache_write,
-      cost: r.cost,
       lastActivityAt: r.last_activity_at,
     }));
     return c.json(result);
@@ -682,7 +669,6 @@ interface SessionAggRow {
   reasoning_tokens: number;
   cache_read: number;
   cache_write: number;
-  cost: number;
   time_created: number;
   time_updated: number;
 }
@@ -701,7 +687,6 @@ function clampInt(v: string | undefined, fallback: number, min: number, max: num
 const SESSION_SORT_COLUMNS: Record<string, string> = {
   recent: "time_updated",
   created: "time_created",
-  cost: "cost",
   tokens: "(input_tokens + output_tokens + reasoning_tokens)",
   msgCount: "msg_count",
   cacheHitRatio:
@@ -718,11 +703,11 @@ app.get("/api/stats/sessions", (c) =>
     const { sql, params } = projectFilter(c.req.query("project"));
     const r = readRange(c);
     if (!r.ok) return c.json({ error: "invalid from/to, expected YYYY-MM-DD" }, 400);
-    const hasRange = r.from != null && r.to != null;
+    const hasRange = r.range != null;
     const rangeSql = hasRange
       ? " AND date(time_updated / 1000, 'unixepoch', 'localtime') BETWEEN ? AND ?"
       : "";
-    const rangeParams = hasRange ? [r.from!, r.to!] : [];
+    const rangeParams = hasRange ? [r.range!.from, r.range!.to] : [];
     const sortRaw = c.req.query("sort");
     const orderCol =
       SESSION_SORT_COLUMNS[sortRaw ?? "recent"] ?? SESSION_SORT_COLUMNS.recent;
@@ -732,7 +717,7 @@ app.get("/api/stats/sessions", (c) =>
       .prepare(
         `SELECT session_id, project_id, directory, title, model, agent,
                 msg_count, input_tokens, output_tokens, reasoning_tokens,
-                cache_read, cache_write, cost, time_created, time_updated
+                cache_read, cache_write, time_created, time_updated
           FROM sessions_agg
           WHERE 1=1${sql}${rangeSql}
           ORDER BY ${orderCol} ${dirSql}
@@ -753,7 +738,6 @@ app.get("/api/stats/sessions", (c) =>
       reasoningTokens: r.reasoning_tokens,
       cacheReadTokens: r.cache_read,
       cacheWriteTokens: r.cache_write,
-      cost: r.cost,
       cacheHitRatio: cacheHitRatio(r.input_tokens, r.cache_read, r.cache_write),
       timeCreated: r.time_created,
       timeUpdated: r.time_updated,
@@ -774,7 +758,6 @@ interface SessionMsgRow {
   reasoning_tokens: number;
   cache_read: number;
   cache_write: number;
-  cost: number;
 }
 
 /** Pearson correlation + ordinary least-squares linear fit for (x, y). */
@@ -829,15 +812,15 @@ app.get("/api/stats/cache-analysis", (c) =>
     const { sql: pSql, params: pParams } = projectFilter(c.req.query("project"));
     const r = readRange(c);
     if (!r.ok) return c.json({ error: "invalid from/to, expected YYYY-MM-DD" }, 400);
-    const hasRange = r.from != null && r.to != null;
+    const hasRange = r.range != null;
     const rangeSql = hasRange
       ? " AND date(time_updated / 1000, 'unixepoch', 'localtime') BETWEEN ? AND ?"
       : "";
-    const rangeParams = hasRange ? [r.from!, r.to!] : [];
+    const rangeParams = hasRange ? [r.range!.from, r.range!.to] : [];
     const rows = db
       .prepare(
         `SELECT session_id, title, msg_count, input_tokens, output_tokens,
-                reasoning_tokens, cache_read, cache_write, cost
+                reasoning_tokens, cache_read, cache_write
           FROM sessions_agg
           WHERE msg_count >= ?${pSql}${rangeSql}`,
       )
@@ -850,7 +833,6 @@ app.get("/api/stats/cache-analysis", (c) =>
       cacheHitRatio: cacheHitRatio(r.input_tokens, r.cache_read, r.cache_write),
       totalTokens:
         r.input_tokens + r.output_tokens + r.reasoning_tokens + r.cache_read,
-      cost: r.cost,
     }));
 
     const xs = points.map((p) => p.msgCount);
@@ -885,7 +867,6 @@ interface HourlyAggRow {
   day: string;
   hour: number;
   msg_count: number;
-  cost: number;
 }
 
 app.get("/api/stats/heatmap", (c) =>
@@ -893,12 +874,12 @@ app.get("/api/stats/heatmap", (c) =>
     const { sql, params } = projectFilter(c.req.query("project"));
     const r = readRange(c);
     if (!r.ok) return c.json({ error: "invalid from/to, expected YYYY-MM-DD" }, 400);
-    const hasRange = r.from != null && r.to != null;
+    const hasRange = r.range != null;
     const rangeSql = hasRange ? " AND day BETWEEN ? AND ?" : "";
-    const rangeParams = hasRange ? [r.from!, r.to!] : [];
+    const rangeParams = hasRange ? [r.range!.from, r.range!.to] : [];
     const rows = db
       .prepare(
-        `SELECT day, hour, msg_count, cost FROM hourly_agg
+        `SELECT day, hour, msg_count FROM hourly_agg
           WHERE 1=1${sql}${rangeSql}`,
       )
       .all(...params, ...rangeParams) as HourlyAggRow[];
@@ -906,7 +887,6 @@ app.get("/api/stats/heatmap", (c) =>
       day: r.day,
       hour: r.hour,
       msgCount: r.msg_count,
-      cost: r.cost,
     }));
     return c.json(result);
   }),
@@ -920,19 +900,17 @@ app.get("/api/stats/directories", (c) =>
     const rows = db
       .prepare(
         `SELECT directory,
-                SUM(msg_count) AS msg_count,
-                SUM(cost) AS cost
+                SUM(msg_count) AS msg_count
           FROM sessions_agg
           GROUP BY directory
           ORDER BY msg_count DESC`,
       )
-      .all() as Array<{ directory: string; msg_count: number; cost: number }>;
+      .all() as Array<{ directory: string; msg_count: number }>;
     return c.json(
       rows.map((r) => ({
         directory: r.directory,
         basename: basenameOf(r.directory),
         msgCount: r.msg_count,
-        cost: r.cost,
       })),
     );
   }),
@@ -957,13 +935,12 @@ interface DayAggRow {
   reasoning_tokens: number;
   cache_read: number;
   cache_write: number;
-  cost: number;
 }
 
 app.get("/api/stats/day/:date", (c) =>
   handleApi(c, (db) => {
     const date = c.req.param("date");
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    if (!isDateString(date)) {
       return c.json({ error: "invalid date, expected YYYY-MM-DD" }, 400);
     }
     const { sql, params } = projectFilter(c.req.query("project"));
@@ -972,7 +949,7 @@ app.get("/api/stats/day/:date", (c) =>
       .prepare(
         `SELECT day, directory, provider_id, model_id, msg_count,
                 input_tokens, output_tokens, reasoning_tokens,
-                cache_read, cache_write, cost
+                cache_read, cache_write
           FROM daily_agg
           WHERE day = ?${sql}`,
       )
@@ -984,14 +961,13 @@ app.get("/api/stats/day/:date", (c) =>
     let reasoningTokens = 0;
     let cacheReadTokens = 0;
     let cacheWriteTokens = 0;
-    let cost = 0;
     const byModelMap = new Map<
       string,
-      { providerId: string; modelId: string; msgCount: number; totalTokens: number; cost: number }
+      { providerId: string; modelId: string; msgCount: number; totalTokens: number }
     >();
     const byProjectMap = new Map<
       string,
-      { directory: string; msgCount: number; totalTokens: number; cost: number }
+      { directory: string; msgCount: number; totalTokens: number }
     >();
     for (const r of dayRows) {
       msgCount += r.msg_count;
@@ -1000,7 +976,6 @@ app.get("/api/stats/day/:date", (c) =>
       reasoningTokens += r.reasoning_tokens;
       cacheReadTokens += r.cache_read;
       cacheWriteTokens += r.cache_write;
-      cost += r.cost;
 
       const mk = `${r.provider_id}\u0000${r.model_id}`;
       const mEntry = byModelMap.get(mk) ?? {
@@ -1008,26 +983,22 @@ app.get("/api/stats/day/:date", (c) =>
         modelId: r.model_id,
         msgCount: 0,
         totalTokens: 0,
-        cost: 0,
       };
       mEntry.msgCount += r.msg_count;
       // Menschliche Entscheidung (2026-08-21): Token-Totale inkl. Cache Read.
       mEntry.totalTokens +=
         r.input_tokens + r.output_tokens + r.reasoning_tokens + r.cache_read;
-      mEntry.cost += r.cost;
       byModelMap.set(mk, mEntry);
 
       const pEntry = byProjectMap.get(r.directory) ?? {
         directory: r.directory,
         msgCount: 0,
         totalTokens: 0,
-        cost: 0,
       };
       pEntry.msgCount += r.msg_count;
       // Menschliche Entscheidung (2026-08-21): Token-Totale inkl. Cache Read.
       pEntry.totalTokens +=
         r.input_tokens + r.output_tokens + r.reasoning_tokens + r.cache_read;
-      pEntry.cost += r.cost;
       byProjectMap.set(r.directory, pEntry);
     }
 
@@ -1048,7 +1019,7 @@ app.get("/api/stats/day/:date", (c) =>
       .prepare(
         `SELECT session_id, project_id, directory, title, model, agent,
                 msg_count, input_tokens, output_tokens, reasoning_tokens,
-                cache_read, cache_write, cost, time_created, time_updated
+                cache_read, cache_write, time_created, time_updated
           FROM sessions_agg
           WHERE date(time_updated / 1000, 'unixepoch', 'localtime') = ?${sql}
           ORDER BY time_updated DESC`,
@@ -1068,7 +1039,6 @@ app.get("/api/stats/day/:date", (c) =>
       reasoningTokens: r.reasoning_tokens,
       cacheReadTokens: r.cache_read,
       cacheWriteTokens: r.cache_write,
-      cost: r.cost,
       cacheHitRatio: cacheHitRatio(r.input_tokens, r.cache_read, r.cache_write),
       timeCreated: r.time_created,
       timeUpdated: r.time_updated,
@@ -1082,7 +1052,6 @@ app.get("/api/stats/day/:date", (c) =>
       reasoningTokens,
       cacheReadTokens,
       cacheWriteTokens,
-      cost,
       sessionCount: sessions.length,
       byHour,
       byModel: [...byModelMap.values()].sort((a, b) => b.totalTokens - a.totalTokens),
@@ -1112,18 +1081,18 @@ interface RangeAggRow {
   reasoning_tokens: number;
   cache_read: number;
   cache_write: number;
-  cost: number;
 }
 
 app.get("/api/stats/range", (c) =>
   handleApi(c, (db) => {
-    const r = readRange(c);
-    if (!r.ok) {
+    const rangeRead = readRange(c);
+    if (!rangeRead.ok) {
       return c.json({ error: "invalid from/to, expected YYYY-MM-DD" }, 400);
     }
-    if (!r.from || !r.to) {
+    if (!rangeRead.range) {
       return c.json({ error: "from and to are required" }, 400);
     }
+    const r = rangeRead.range;
     const { sql, params } = projectFilter(c.req.query("project"));
 
     const rows = db
@@ -1134,8 +1103,7 @@ app.get("/api/stats/range", (c) =>
                 SUM(output_tokens) AS output_tokens,
                 SUM(reasoning_tokens) AS reasoning_tokens,
                 SUM(cache_read) AS cache_read,
-                SUM(cache_write) AS cache_write,
-                SUM(cost) AS cost
+                SUM(cache_write) AS cache_write
           FROM daily_agg
           WHERE day BETWEEN ? AND ?${sql}
           GROUP BY provider_id, model_id, directory`,
@@ -1147,15 +1115,14 @@ app.get("/api/stats/range", (c) =>
       outputTokens = 0,
       reasoningTokens = 0,
       cacheReadTokens = 0,
-      cacheWriteTokens = 0,
-      cost = 0;
+      cacheWriteTokens = 0;
     const byModelMap = new Map<
       string,
-      { providerId: string; modelId: string; msgCount: number; totalTokens: number; cost: number }
+      { providerId: string; modelId: string; msgCount: number; totalTokens: number }
     >();
     const byProjectMap = new Map<
       string,
-      { directory: string; msgCount: number; totalTokens: number; cost: number }
+      { directory: string; msgCount: number; totalTokens: number }
     >();
     for (const rr of rows) {
       msgCount += rr.msg_count;
@@ -1164,7 +1131,6 @@ app.get("/api/stats/range", (c) =>
       reasoningTokens += rr.reasoning_tokens;
       cacheReadTokens += rr.cache_read;
       cacheWriteTokens += rr.cache_write;
-      cost += rr.cost;
 
       const mk = `${rr.provider_id}\u0000${rr.model_id}`;
       const m = byModelMap.get(mk) ?? {
@@ -1172,22 +1138,18 @@ app.get("/api/stats/range", (c) =>
         modelId: rr.model_id,
         msgCount: 0,
         totalTokens: 0,
-        cost: 0,
       };
       m.msgCount += rr.msg_count;
       m.totalTokens += rr.input_tokens + rr.output_tokens + rr.reasoning_tokens;
-      m.cost += rr.cost;
       byModelMap.set(mk, m);
 
       const pr = byProjectMap.get(rr.directory) ?? {
         directory: rr.directory,
         msgCount: 0,
         totalTokens: 0,
-        cost: 0,
       };
       pr.msgCount += rr.msg_count;
       pr.totalTokens += rr.input_tokens + rr.output_tokens + rr.reasoning_tokens;
-      pr.cost += rr.cost;
       byProjectMap.set(rr.directory, pr);
     }
 
@@ -1216,7 +1178,7 @@ app.get("/api/stats/range", (c) =>
       .prepare(
         `SELECT session_id, project_id, directory, title, model, agent,
                 msg_count, input_tokens, output_tokens, reasoning_tokens,
-                cache_read, cache_write, cost, time_created, time_updated
+                cache_read, cache_write, time_created, time_updated
           FROM sessions_agg
           WHERE date(time_updated / 1000, 'unixepoch', 'localtime') BETWEEN ? AND ?${sql}
           ORDER BY time_updated DESC`,
@@ -1236,7 +1198,6 @@ app.get("/api/stats/range", (c) =>
       reasoningTokens: s.reasoning_tokens,
       cacheReadTokens: s.cache_read,
       cacheWriteTokens: s.cache_write,
-      cost: s.cost,
       cacheHitRatio: cacheHitRatio(s.input_tokens, s.cache_read, s.cache_write),
       timeCreated: s.time_created,
       timeUpdated: s.time_updated,
@@ -1251,7 +1212,6 @@ app.get("/api/stats/range", (c) =>
       reasoningTokens,
       cacheReadTokens,
       cacheWriteTokens,
-      cost,
       sessionCount: sessions.length,
       byHour,
       byDay,
