@@ -19,7 +19,8 @@
     "start": "tsx server/index.ts",
     "start:prod": "NODE_ENV=production tsx server/index.ts",
     "test:screenshots": "playwright test -c playwright.screenshots.config.ts",
-    "test:binding": "tsx --test tests/binding.test.ts"
+    "test:binding": "tsx --test tests/binding.test.ts",
+    "test:period": "node --import tsx --test tests/period.property.test.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.8",
@@ -33,6 +34,7 @@
     "recharts": "^3.10.1"
   },
   "devDependencies": {
+    "@anomaly/tear": "0.3.1",
     "@playwright/test": "^1.65.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/better-sqlite3": "^9.6.0",
