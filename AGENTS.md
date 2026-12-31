@@ -30,24 +30,16 @@ Reihenfolge sync → Preflight → Delta-Archiv → Delete (Archiv je Cutoff-Mon
   `Lang = "de" | "en"`, Plain-Object-Dictionary, `{placeholder}`-Interpolation, keine Library.
 - Model-Metadaten: `@opencode-ai/models` → `make().providers()` (ProviderMap: provider.id/name,
   models mit id/name/family/limit/cost).
-- Server: Hono + @hono/node-server, Standardport 3712. `dev:all` kann bei
-  belegtem Port ausweichen; Vites `/api`-Proxy folgt dem gewählten API-Port.
-  `pnpm start` serviert API + `dist/` statisch.
+- Server: Hono + @hono/node-server, Standardport 3712; `dev:all` kann ausweichen
+  und Vites `/api`-Proxy folgt dem gewählten API-Port. `pnpm start` serviert API + `dist/`.
 
 ## Befehle
-- `pnpm dev:all` – **Komplette Dev-Umgebung mit EINEM Befehl**: Extractor-Watch
-  + Hono-API (bevorzugt :3712) + Vite (bevorzugt :5173), präfixierte Ausgaben
-  ([watch]/[api]/[web]); belegte Ports werden automatisch übersprungen; gewählte
-  Ports und Frontend-URL stehen in der Ausgabe. `DEV_API_PORT`/`DEV_WEB_PORT`
-  setzen bevorzugte Startports. Strg+C beendet alle sauber, bricht ein Prozess
-  ab, stoppt der ganze Stack. API via `tsx watch` (server/** → Auto-Reload),
-  Frontend via Vite-HMR. In Dev serviert der API-Port **nur die API**.
-- `pnpm share` – Dev-Stack starten und das Frontend über Tailscale Serve im
-  Tailnet teilen. Beendet den Stack mit Strg+C; danach `pnpm unshare` ausführen.
-- `pnpm unshare` – setzt die gesamte Tailscale-Serve-Konfiguration dieses
-  Geräts zurück.
-- `pnpm sync` – Extractor einmalig/inkrementell (nötig, wenn stats.db hinter opencode.db
-  zurückhängt, z. B. nach Reboot ohne Watch)
+- `pnpm dev:all` – kompletter Stack: Watch + API (bevorzugt :3712) + Vite
+  (bevorzugt :5173); belegte Ports werden übersprungen, Ausgabe zeigt die URL.
+  `DEV_API_PORT`/`DEV_WEB_PORT` setzen Präferenzen; Strg+C beendet alle Prozesse.
+- `pnpm share` – Dev-Stack über Tailscale Serve im Tailnet teilen; Strg+C beendet
+  den Stack. Danach `pnpm unshare` ausführen (setzt die gesamte Serve-Konfiguration zurück).
+- `pnpm sync` – Extractor einmalig/inkrementell (wenn stats.db hinter opencode.db zurückhängt)
 - `pnpm watch` – Extractor Watch-Modus (allein)
 - `pnpm dev` – NUR Vite Dev-Server (kein API-Proxy-Ziel → 502, wenn `pnpm start` nicht separat läuft)
 - `pnpm build` – `tsc --noEmit && vite build`; `pnpm typecheck` – nur `tsc --noEmit`
@@ -61,12 +53,6 @@ Reihenfolge sync → Preflight → Delta-Archiv → Delete (Archiv je Cutoff-Mon
 - `pnpm test:screenshots` – Playwright-Screenshots (`tests/screenshots/`); nur lokal, nicht in CI.
   Browser und zwei Frontends nötig: `SCREENSHOT_FILLED_URL` (Standard `http://localhost:3712`)
   und `SCREENSHOT_EMPTY_URL` (leere Test-DB, `http://localhost:3713`); `dev:all` allein reicht nicht.
-
-### Startup-Checkliste (Dev)
-1. `pnpm dev:all` (oder einzeln: `pnpm watch` + `pnpm start` + `pnpm dev`)
-2. Dashboard: URL aus der `dev:all`-Ausgabe (normalerweise
-   http://localhost:5173/) — Daten kommen aus `data/stats.db`;
-   ohne laufenden Watch/Sync fehlt der aktuelle Tag (Heilung: `pnpm sync`).
 
 ## Workflow
 - `agents.todo.md` ist die Todo-Quelle der Wahrheit. Neue Todos dort eintragen.
