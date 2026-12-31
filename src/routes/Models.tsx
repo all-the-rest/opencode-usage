@@ -1,12 +1,11 @@
 /**
  * Models ("/models")
- *  - Sortable table of getModelBreakdown() (provider / model / family / tokens / cost / cache ratio)
+ *  - Sortable table of getModelBreakdown() (provider / model / family / tokens / cache ratio)
  *  - Two donut charts: token share by provider and by family
- *  - Two top-10 bar charts: by volume and by cost (separate cards)
- *  - Price-analysis table (effective vs. list price)
+ *  - Top-10 bar chart by token volume
  *  - Enrichment via @opencode-ai/models (Models.make().providers()), loaded once
  *    client-side; on failure we fall back to the DB-provided names.
- *  - Filters (provider / model / family / free) persisted in the URL via
+ *  - Filters (provider / model / family) persisted in the URL via
  *    react-router useSearchParams so every combination is shareable/bookmarkable.
  *  - Global project drill-down: ?project=<basename> scopes the API query
  *    server-side (getModelBreakdown opts) and shows as a clearable badge.
@@ -30,7 +29,7 @@ import {
   YAxis,
 } from "recharts";
 import { Models as ModelsClient } from "@opencode-ai/models";
-import type { ModelCost, ProviderMap } from "@opencode-ai/models";
+import type { ProviderMap } from "@opencode-ai/models";
 import {
   detectManufacturer,
   isStealthModel,
@@ -45,7 +44,6 @@ import {
 import { getModelBreakdown, usePoll } from "../lib/api";
 import type { ModelBreakdownRow } from "../lib/types";
 import {
-  formatCost,
   formatInt,
   formatRatio,
   formatTokens,
@@ -57,11 +55,8 @@ import { paletteColor } from "../components/colors";
 import { readPeriodParam } from "../components/ProjectFilterBar";
 import { periodRange } from "../lib/period";
 
-type SortKey = "msgCount" | "cost" | "tokens" | "totalTokens";
+type SortKey = "msgCount" | "tokens" | "totalTokens";
 type SortDir = "asc" | "desc";
-type FreeFilter = "all" | "only" | "paid";
-type PriceSortKey = "model" | "totalTokens" | "effective" | "theo";
-type PriceSortDir = "asc" | "desc";
 
 export default function Models() {
   const [searchParams] = useSearchParams();
@@ -104,12 +99,17 @@ function ModelsView({
     [meta.providers],
   );
   const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    if (!searchParams.has("free")) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete("free");
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   const provider = searchParams.get("provider") ?? "";
   const model = searchParams.get("model") ?? "";
   const family = searchParams.get("family") ?? "";
   const manufacturer = searchParams.get("manufacturer") ?? "";
-  const free = (searchParams.get("free") as FreeFilter | null) ?? "all";
 
   const setParam = (key: string, value: string) => {
     setSearchParams(
@@ -124,12 +124,7 @@ function ModelsView({
   };
 
   const hasFilter =
-    !!project ||
-    !!provider ||
-    !!model.trim() ||
-    !!family ||
-    !!manufacturer ||
-    free !== "all";
+    !!project || !!provider || !!model.trim() || !!family || !!manufacturer;
 
   // Reset clears the page-local filters but keeps the global ?project= scope.
   const resetFilters = () =>
@@ -157,11 +152,9 @@ function ModelsView({
         )
           return false;
       }
-      if (free === "only" && r.cost !== 0) return false;
-      if (free === "paid" && r.cost === 0) return false;
       return true;
     });
-  }, [api.data, provider, model, family, manufacturer, free]);
+  }, [api.data, provider, model, family, manufacturer]);
 
   // Distinct providers / families for the filter selects (driven by full data).
   const providers = useMemo(() => {
@@ -203,7 +196,6 @@ function ModelsView({
         model={model}
         family={family}
         manufacturer={manufacturer}
-        free={free}
         project={project}
         providers={providers}
         families={families}
@@ -215,7 +207,6 @@ function ModelsView({
         onModel={(v) => setParam("model", v)}
         onFamily={(v) => setParam("family", v)}
         onManufacturer={(v) => setParam("manufacturer", v)}
-        onFree={(v) => setParam("free", v === "all" ? "" : v)}
         onClearProject={() => setParam("project", "")}
         onReset={resetFilters}
       />
@@ -265,15 +256,7 @@ function ModelsView({
         </ChartCard>
       </div>
 
-      <TopModelsChart
-        api={api}
-        rows={filtered}
-        lookup={lookup}
-        mode="volume"
-      />
-      <TopModelsChart api={api} rows={filtered} lookup={lookup} mode="cost" />
-
-      <ModelsPriceAnalysis api={api} rows={filtered} meta={meta.providers} lookup={lookup} />
+      <TopModelsChart api={api} rows={filtered} lookup={lookup} />
 
       <ModelTable api={api} rows={filtered} lookup={lookup} />
     </div>
@@ -287,7 +270,6 @@ function ModelFilters({
   model,
   family,
   manufacturer,
-  free,
   project,
   providers,
   families,
@@ -299,7 +281,6 @@ function ModelFilters({
   onModel,
   onFamily,
   onManufacturer,
-  onFree,
   onClearProject,
   onReset,
 }: {
@@ -307,7 +288,6 @@ function ModelFilters({
   model: string;
   family: string;
   manufacturer: string;
-  free: FreeFilter;
   project: string;
   providers: [string, string][];
   families: string[];
@@ -319,7 +299,6 @@ function ModelFilters({
   onModel: (v: string) => void;
   onFamily: (v: string) => void;
   onManufacturer: (v: string) => void;
-  onFree: (v: FreeFilter) => void;
   onClearProject: () => void;
   onReset: () => void;
 }) {
@@ -393,21 +372,6 @@ function ModelFilters({
             </select>
           </label>
 
-          <label className="form-control w-auto">
-            <span className="label-text text-sm opacity-70">
-              {t("filterFree")}
-            </span>
-            <select
-              className="select select-bordered select-sm"
-              value={free}
-              onChange={(e) => onFree(e.target.value as FreeFilter)}
-            >
-              <option value="all">{t("filterAll")}</option>
-              <option value="paid">{t("filterFreePaid")}</option>
-              <option value="only">{t("filterFreeOnly")}</option>
-            </select>
-          </label>
-
           {hasFilter && (
             <button className="btn btn-sm btn-ghost" onClick={onReset}>
               {t("filterReset")}
@@ -439,14 +403,6 @@ function ModelFilters({
               <FilterBadge
                 label={`${t("filterFamily")}: ${family}`}
                 onClear={() => onFamily("")}
-              />
-            )}
-            {free !== "all" && (
-              <FilterBadge
-                label={`${t("filterFree")}: ${
-                  free === "only" ? t("filterFreeOnly") : t("filterFreePaid")
-                }`}
-                onClear={() => onFree("all")}
               />
             )}
           </div>
@@ -631,39 +587,32 @@ function modelVolume(r: ModelBreakdownRow): number {
 }
 
 /**
- * Top-10 models bar chart, rendered once per mode (Volumen and Kosten) as two
- * separate cards. The card title reflects the mode and shows the sum of the
- * displayed top-10 values as a subtitle.
+ * Top-10 models bar chart by token volume. Shows the sum of the displayed
+ * top-10 values as a subtitle.
  */
 function TopModelsChart({
   api,
   rows,
   lookup,
-  mode,
 }: {
   api: ReturnType<typeof usePoll<ModelBreakdownRow[]>>;
   rows: ModelBreakdownRow[];
   lookup: ModelLookup | null;
-  mode: "volume" | "cost";
 }) {
-  const top = (() => {
-    const sorted = [...rows]
-      .sort((a, b) =>
-        mode === "volume" ? modelVolume(b) - modelVolume(a) : b.cost - a.cost,
-      )
-      .slice(0, 10);
-    return sorted.map((r) => ({
+  const top = [...rows]
+    .sort((a, b) => modelVolume(b) - modelVolume(a))
+    .slice(0, 10)
+    .map((r) => ({
       name: modelNameOnly(r, lookup),
-      value: mode === "volume" ? modelVolume(r) : r.cost,
+      value: modelVolume(r),
     }));
-  })();
 
   const total = top.reduce((s, d) => s + d.value, 0);
-  const totalLabel = mode === "volume" ? formatTokens(total) : formatCost(total);
+  const totalLabel = formatTokens(total);
 
   return (
     <ChartCard
-      title={mode === "volume" ? t("modelsTopVolume") : t("modelsTopCost")}
+      title={t("modelsTopVolume")}
       height={320}
       subtitle={
         <span>
@@ -689,11 +638,7 @@ function TopModelsChart({
                 />
                 <XAxis
                   type="number"
-                  tickFormatter={(v) =>
-                    mode === "volume"
-                      ? formatTokens(Number(v))
-                      : formatCost(Number(v))
-                  }
+                  tickFormatter={(v) => formatTokens(Number(v))}
                   fontSize={11}
                 />
                 <YAxis
@@ -706,16 +651,12 @@ function TopModelsChart({
                 <Tooltip
                   formatter={(value) => {
                     const v = Number(value ?? 0);
-                    const abs =
-                      mode === "volume" ? formatTokens(v) : formatCost(v);
-                    return `${abs} (${formatRatio(v / (total || 1))})`;
+                    return `${formatTokens(v)} (${formatRatio(v / (total || 1))})`;
                   }}
                 />
                 <Bar
                   dataKey="value"
-                  name={
-                    mode === "volume" ? t("kpiTotalTokens") : t("kpiCost")
-                  }
+                  name={t("kpiTotalTokens")}
                   fill="var(--color-primary)"
                 />
               </BarChart>
@@ -853,9 +794,7 @@ function ModelTable({
         ? r.inputTokens + r.outputTokens + r.reasoningTokens
         : sortKey === "msgCount"
           ? r.msgCount
-          : sortKey === "cost"
-            ? r.cost
-            : r.inputTokens + r.outputTokens + r.reasoningTokens + r.cacheReadTokens;
+          : r.inputTokens + r.outputTokens + r.reasoningTokens + r.cacheReadTokens;
     const dir = sortDir === "asc" ? 1 : -1;
     return [...rows].sort((a, b) => (val(a) - val(b)) * dir);
   }, [rows, sortKey, sortDir]);
@@ -909,13 +848,6 @@ function ModelTable({
                     <th>{t("tokInput")}</th>
                     <th>{t("tokOutput")}</th>
                     <th>{t("tokCacheRead")}</th>
-                    <th
-                      className="cursor-pointer select-none"
-                      onClick={() => toggle("cost")}
-                    >
-                      {t("colCost")}
-                      {arrow("cost")}
-                    </th>
                     <th>{t("colCacheRatio")}</th>
                     <th>{t("modelsContext")}</th>
                   </tr>
@@ -946,7 +878,6 @@ function ModelTable({
                         <td className="text-right">
                           {formatTokens(r.cacheReadTokens)}
                         </td>
-                        <td className="text-right">{formatCost(r.cost)}</td>
                         <td>
                           <CacheRatio ratio={r.cacheHitRatio} />
                         </td>
@@ -968,265 +899,9 @@ function ModelTable({
   );
 }
 
-/** Format a per-1M-token price (already in $/1M from the snapshot) as "$X.XX". */
-function formatPricePerM(price: number | undefined): string {
-  if (price == null || !Number.isFinite(price)) return "—";
-  return formatCost(price);
-}
-
-function ModelsPriceAnalysis({
-  api,
-  rows,
-  meta,
-  lookup,
-}: {
-  api: ReturnType<typeof usePoll<ModelBreakdownRow[]>>;
-  rows: ModelBreakdownRow[];
-  meta: ProviderMap | null;
-  lookup: ModelLookup | null;
-}) {
-  const [sortKey, setSortKey] =
-    useState<PriceSortKey>("effective");
-  const [sortDir, setSortDir] = useState<PriceSortDir>("desc");
-
-  // Enrich + filter (unsorted) — the source of truth for the footer totals.
-  const enriched = useMemo(() => {
-    return rows
-      .map((r) => {
-        const tokens =
-          r.inputTokens +
-          r.outputTokens +
-          r.reasoningTokens +
-          r.cacheReadTokens +
-          r.cacheWriteTokens;
-        const effective = tokens > 0 ? (r.cost / tokens) * 1e6 : 0;
-        const cost = meta?.[r.providerId]?.models?.[r.modelId]?.cost as
-          | ModelCost
-          | undefined;
-        const mix = {
-          input: r.inputTokens,
-          cacheRead: r.cacheReadTokens,
-          output: r.outputTokens,
-          reasoning: r.reasoningTokens,
-          // Kein expliziter cache_write-Preis => Input-Preis (kein Aufpreis)
-          cacheWrite: r.cacheWriteTokens,
-        };
-        const rates = {
-          input: cost?.input ?? 0,
-          cacheRead: cost?.cache_read ?? 0,
-          // Reasoning zum Output-Satz, falls nicht explizit gelistet
-          output: cost?.output ?? 0,
-          reasoning: cost?.reasoning ?? cost?.output ?? 0,
-          cacheWrite: cost?.cache_write ?? cost?.input ?? 0,
-        };
-        const theo =
-          (mix.input * rates.input +
-            mix.cacheRead * rates.cacheRead +
-            mix.output * rates.output +
-            mix.reasoning * rates.reasoning +
-            mix.cacheWrite * rates.cacheWrite) /
-          1e6;
-        const totalTokens =
-          r.inputTokens +
-          r.outputTokens +
-          r.reasoningTokens +
-          r.cacheWriteTokens;
-        return { r, tokens, effective, cost, theo, totalTokens };
-      })
-      .filter((d) => d.tokens > 0);
-  }, [rows, meta]);
-
-  // Sort the enriched rows on the computed values BEFORE rendering.
-  const sorted = useMemo(() => {
-    const dir = sortDir === "asc" ? 1 : -1;
-    return [...enriched].sort((a, b) => {
-      switch (sortKey) {
-        case "model":
-          return (
-            modelNameOnly(a.r, lookup).localeCompare(
-              modelNameOnly(b.r, lookup),
-            ) * dir
-          );
-        case "totalTokens":
-          return (a.totalTokens - b.totalTokens) * dir;
-        case "theo":
-          return (a.theo - b.theo) * dir;
-        case "effective":
-        default:
-          return (a.effective - b.effective) * dir;
-      }
-    });
-  }, [enriched, sortKey, sortDir, lookup]);
-
-  const toggle = (key: PriceSortKey) => {
-    if (key === sortKey) {
-      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
-    } else {
-      setSortKey(key);
-      setSortDir("desc");
-    }
-  };
-
-  const arrow = (key: PriceSortKey) =>
-    key === sortKey ? (sortDir === "asc" ? " ▲" : " ▼") : "";
-
-  // Footer always reflects ALL filtered rows, independent of sort order.
-  const totals = useMemo(() => {
-    const sumCost = enriched.reduce((s, d) => s + d.r.cost, 0);
-    const sumTokens = enriched.reduce((s, d) => s + d.tokens, 0);
-    const sumReference = enriched.reduce((s, d) => s + d.r.referenceCost, 0);
-    const avg = sumTokens > 0 ? (sumCost / sumTokens) * 1e6 : 0;
-    return { sumCost, sumTokens, avg, sumReference };
-  }, [enriched]);
-
-  return (
-    <div className="card bg-base-200 shadow-sm">
-      <div className="card-body gap-2">
-        <h2 className="card-title text-base">{t("priceAnalysis")}</h2>
-        <AsyncState
-          loading={api.loading}
-          error={api.error}
-          onRetry={api.refetch}
-        >
-          {sorted.length === 0 ? (
-            <p className="text-base-content/60">{t("modelsFilterEmpty")}</p>
-          ) : (
-            <>
-            <div className="overflow-x-auto">
-              <table className="table table-sm">
-                <thead>
-                  <tr>
-                    <th
-                      className="cursor-pointer select-none"
-                      onClick={() => toggle("model")}
-                    >
-                      {t("colModel")}
-                      {arrow("model")}
-                    </th>
-                    <th>{t("colTokenMix")}</th>
-                    <th>{t("colListPrice")}</th>
-                    <th
-                      className="cursor-pointer select-none"
-                      onClick={() => toggle("effective")}
-                    >
-                      {t("colEffectivePrice")}
-                      {arrow("effective")}
-                    </th>
-                    <th
-                      className="cursor-pointer select-none"
-                      onClick={() => toggle("theo")}
-                    >
-                      {t("colTheoPrice")}
-                      {arrow("theo")}
-                    </th>
-                    <th title={t("refCostFootnote")}>{t("colRefCost")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sorted.map(({ r, effective, cost, theo }) => (
-                    <tr key={`${r.providerId}-${r.modelId}`}>
-                      <td>
-                        <div className="font-medium">
-                          {modelNameOnly(r, lookup)}
-                        </div>
-                        <div className="text-[10px] opacity-60">
-                          {r.providerName}
-                        </div>
-                      </td>
-                      <td className="text-right text-xs">
-                        <div>{t("priceInput")} {formatRatio(pct(r.inputTokens, r))}</div>
-                        <div>
-                          {t("priceCacheRead")}{" "}
-                          {formatRatio(pct(r.cacheReadTokens, r))}
-                        </div>
-                        <div>
-                          {t("priceOutput")}{" "}
-                          {formatRatio(pct(r.outputTokens + r.reasoningTokens, r))}
-                        </div>
-                        {r.cacheWriteTokens > 0 && (
-                          <div>
-                            {t("priceCacheWrite")}{" "}
-                            {formatRatio(pct(r.cacheWriteTokens, r))}
-                          </div>
-                        )}
-                      </td>
-                      <td className="text-right text-xs">
-                        <div>{t("priceInput")}: {formatPricePerM(cost?.input)}</div>
-                        <div>
-                          {t("priceCacheRead")}: {formatPricePerM(cost?.cache_read)}
-                        </div>
-                        <div>
-                          {t("priceOutput")}: {formatPricePerM(cost?.output)}
-                        </div>
-                        {cost?.cache_write != null && cost.cache_write > 0 && (
-                          <div>
-                            {t("priceCacheWrite")}:{" "}
-                            {formatPricePerM(cost.cache_write)}
-                          </div>
-                        )}
-                      </td>
-                      <td className="text-right font-medium text-primary">
-                        {formatCost(effective)}
-                        <span className="text-[10px] opacity-60">
-                          {" "}
-                          {t("pricePerM")}
-                        </span>
-                      </td>
-                      <td className="text-right">
-                        {formatCost(theo)}
-                        <span className="text-[10px] opacity-60">
-                          {" "}
-                          {t("pricePerM")}
-                        </span>
-                      </td>
-                      <td className="text-right" title={t("refCostFootnote")}>
-                        {formatCost(r.referenceCost)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr className="font-semibold border-t-2 border-base-300">
-                    <td colSpan={3}>{t("footerAvgPrice")}</td>
-                    <td className="text-right text-primary">
-                      {formatCost(totals.avg)}
-                      <span className="text-[10px] opacity-60">
-                        {" "}
-                        {t("pricePerM")}
-                      </span>
-                    </td>
-                    <td className="text-right">
-                      {formatCost(totals.sumCost)} ·{" "}
-                      {formatTokens(totals.sumTokens)}
-                    </td>
-                    <td className="text-right" title={t("refCostFootnote")}>
-                      {formatCost(totals.sumReference)}
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-            <p className="text-[11px] opacity-60">{t("refCostFootnote")}</p>
-            </>
-          )}
-        </AsyncState>
-      </div>
-    </div>
-  );
-}
-
 /** Lokalisierter Hersteller-Name: "Other" → i18n (seriesOther), Rest kanonisch. */
 function manufacturerLabel(key: string): string {
   return key === OTHER_MANUFACTURER ? t("seriesOther") : key;
-}
-
-function pct(part: number, r: ModelBreakdownRow): number {  const sum =
-    r.inputTokens +
-    r.outputTokens +
-    r.reasoningTokens +
-    r.cacheReadTokens +
-    r.cacheWriteTokens;
-  return sum > 0 ? part / sum : 0;
 }
 
 function CacheRatio({ ratio }: { ratio: number }) {

@@ -1,9 +1,9 @@
 # opencode-usage
 
-Lokales Dashboard für deinen [OpenCode](https://opencode.ai)-Token- und
-Kostenverbrauch – eine Single-User-Version von
-[opencode.ai/de/data](https://opencode.ai/de/data/), komplett offline auf
-deiner Maschine.
+Lokales Dashboard für die Token-Nutzung von [OpenCode](https://opencode.ai) –
+eine Single-User-Version von
+[opencode.ai/de/data](https://opencode.ai/de/data/), die lokal auf deiner
+Maschine läuft.
 
 ![Stack](https://img.shields.io/badge/React%2019-React%20Compiler-blue)
 ![Stack](https://img.shields.io/badge/Vite%208-TypeScript%20strict-blue)
@@ -13,10 +13,11 @@ deiner Maschine.
 
 | Seite | Inhalt |
 |---|---|
-| **Dashboard** | KPI-Karten (Tokens, Kosten, Sessions, Nachrichten, Cache-Hit-Ratio, Zeitraum), Token-Zeitverlauf gestapelt (Tag/Woche/Monat × Anbieter/Familie/Gesamt), **Token-Anteile pro Tag** (input/cache/output/reasoning als 100 %-Fläche), Kostenverlauf, Aktivitäts-Heatmap (Woche × Stunde) |
-| **Modelle** | Breakdown nach Anbieter & Modellfamilie (Volumen **und** Kosten umschaltbar), Donut-Charts mit Legende, Top-10-Balkendiagramm, Tabelle mit Kontextfenster & Cache-Ratio – angereichert mit Metadaten von [models.dev](https://models.dev) (`@opencode-ai/models`, offline via Snapshot) |
-| **Projekte** | Token-Volumen & Kosten pro Projekt/Verzeichnis, Balkendiagramm + Tabelle |
+| **Dashboard** | Token-KPIs, Sessions, Nachrichten, Cache-Hit-Ratio und Zeitraum; Token-Zeitverlauf gestapelt (Tag/Woche/Monat × Anbieter/Familie/Gesamt), **Token-Anteile pro Tag** (input/cache/output/reasoning als 100 %-Fläche), Aktivitäts-Heatmap (Woche × Stunde) |
+| **Modelle** | Breakdown nach Anbieter & Modellfamilie, Donut-Charts mit Legende, Top-10-Balkendiagramm nach Token-Volumen, Tabelle mit Kontextfenster & Cache-Ratio |
+| **Projekte** | Token-Volumen pro Projekt/Verzeichnis, Balkendiagramm + Tabelle |
 | **Sessions** | Alle Sessions mit Sortierung/Filter/Pagination, Session-Detail (Token-Breakdown, Cache-Ratio), und die **Cache-Analyse**: Scatterplot Nachrichtenanzahl ↔ Cache-Hit-Ratio mit Regressionsgerade, Pearson-Korrelation und Bucket-Durchschnitten |
+| **Cache** | Cache-Hitrate nach Modell, Anbieter oder Familie sowie gewichteter Hitrate-Zeitverlauf |
 
 ### Die Cache-Analyse
 
@@ -50,7 +51,10 @@ React SPA (Vite build) — React Router, Recharts, daisyUI 5
   überführt. Die Quell-DB wird **strikt read-only** geöffnet.
 - **Auto-Refresh:** Der Watcher erkennt DB-Änderungen (2-s-mtime-Polling),
   der Extractor sync't inkrementell (~ms), das Frontend pollt alle 60 s.
-- **Kein Cloud-Bezug:** Alles bleibt lokal auf deiner Maschine.
+- **Lokale Verbrauchsdaten:** Token-Nutzungsdaten bleiben auf deiner Maschine;
+  Modell-Metadaten können von models.dev geladen werden.
+- **Keine Preisschätzung:** Die Ansichten zeigen Token- und Cache-Nutzung, keine
+  berechneten Kosten oder Listenpreise.
 
 ## Setup
 
@@ -93,9 +97,8 @@ pnpm dev     # Vite Dev-Server auf :5173, proxied /api → :3712 (Terminal 3)
 - Geschrieben wird nur in die eigene Analyse-DB `data/stats.db` (gitignored).
 - Das Schema der Analyse-DB ist in [`docs/stats-db-schema.md`](docs/stats-db-schema.md)
   dokumentiert.
-- Es werden keine Daten verlassen den Rechner – keine Telemetrie, keine
-  externen Calls zur Laufzeit (models.dev-Metadaten kommen aus dem
-  npm-Snapshot).
+- Token-Nutzungsdaten verlassen den Rechner nicht. Modellnamen und
+  Metadaten können zur Laufzeit von models.dev geladen werden.
 
 ## Tech-Stack
 

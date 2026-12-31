@@ -8,6 +8,9 @@
 import { useEffect, useRef, useState } from "react";
 import type {
   CacheAnalysis,
+  CacheGroupBy,
+  CacheGroupRow,
+  CacheTrendPoint,
   DayDetail,
   Granularity,
   GroupBy,
@@ -103,7 +106,6 @@ export function getProjects(
 export type SessionSort =
   | "recent"
   | "created"
-  | "cost"
   | "tokens"
   | "msgCount"
   | "cacheHitRatio"
@@ -150,6 +152,28 @@ export function getCacheAnalysis(
   );
 }
 
+export function getCacheGroups(
+  groupBy: CacheGroupBy,
+  signal?: AbortSignal,
+  opts?: FetchOpts,
+): Promise<CacheGroupRow[]> {
+  const params = new URLSearchParams({ groupBy });
+  return request<CacheGroupRow[]>(
+    appendRange(withProject(`/api/stats/cache-groups?${params}`, opts), opts),
+    signal,
+  );
+}
+
+export function getCacheTrend(
+  signal?: AbortSignal,
+  opts?: FetchOpts,
+): Promise<CacheTrendPoint[]> {
+  return request<CacheTrendPoint[]>(
+    appendRange(withProject("/api/stats/cache-trend", opts), opts),
+    signal,
+  );
+}
+
 /** Period detail for a date range (global drill-down into week/month/day). */
 export function getRange(
   from: string,
@@ -184,7 +208,6 @@ export interface DirectoryRow {
   directory: string;
   basename: string;
   msgCount: number;
-  cost: number;
 }
 
 /** Verzeichnis-Liste für die globale Projekt-Filterleiste. */

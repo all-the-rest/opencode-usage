@@ -16,6 +16,7 @@ const NAV_ITEMS: { to: string; key: Parameters<typeof t>[0]; end?: boolean }[] =
   { to: "/models", key: "navModels" },
   { to: "/projects", key: "navProjects" },
   { to: "/sessions", key: "navSessions" },
+  { to: "/cache", key: "navCache" },
 ];
 
 function navClass({ isActive }: { isActive: boolean }): string {

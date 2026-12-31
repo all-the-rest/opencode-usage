@@ -3,7 +3,6 @@
  *
  * Conventions (per task brief):
  *  - Tokens: compact, e.g. 66_100_000 -> "66.1M", 1_610_000_000 -> "1.61B"
- *  - Cost:   "$" with two decimals, e.g. 12.5 -> "$12.50"
  *  - Ratio:  input is a fraction in [0,1], rendered as "x.x%"
  */
 
@@ -25,12 +24,6 @@ function trim(x: number): string {
     .toFixed(2)
     .replace(/\.0+$/, "")
     .replace(/(\.\d*?)0+$/, "$1");
-}
-
-/** Cost as a dollar amount with two decimals. */
-export function formatCost(n: number): string {
-  if (!Number.isFinite(n)) return "$0.00";
-  return "$" + n.toFixed(2);
 }
 
 /** Ratio in [0,1] rendered as a percentage with one decimal. */

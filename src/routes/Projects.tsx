@@ -1,8 +1,8 @@
 /**
  * Projects ("/projects")
- *  - Horizontal bar chart (Recharts layout="vertical") of top projects by cost
+ *  - Horizontal bar chart (Recharts layout="vertical") of top projects by tokens
  *  - Table: project / directory (basename, full path on hover), sessions,
- *    messages, tokens, cost, last activity (relative time)
+ *    messages, tokens, last activity (relative time)
  *  - Global project drill-down (?project=<basename>) scopes getProjects()
  *    server-side and shows as a clearable badge; each row links to
  *    /sessions?project=<basename> ("projectsShowSessions").
@@ -23,7 +23,6 @@ import { getProjects, usePoll } from "../lib/api";
 import type { ProjectRow } from "../lib/types";
 import {
   basename,
-  formatCost,
   formatInt,
   formatRatio,
   formatRelative,
@@ -32,7 +31,6 @@ import {
 import { t, useLang } from "../lib/i18n";
 import { AsyncState } from "../components/Async";
 import { ChartCard } from "../components/ChartCard";
-import { ModeSwitch, type ViewMode } from "../components/ModeSwitch";
 import { readPeriodParam } from "../components/ProjectFilterBar";
 import { periodRange } from "../lib/period";
 
@@ -42,7 +40,6 @@ type ProjectSort =
   | "sessionCount"
   | "msgCount"
   | "tokens"
-  | "cost"
   | "lastActivityAt";
 
 export default function Projects() {
@@ -87,7 +84,6 @@ function ProjectsView({
   );
   const lang = useLang();
   const [, setSearchParams] = useSearchParams();
-  const [mode, setMode] = useState<ViewMode>("volume");
   const [expandedDir, setExpandedDir] = useState<string | null>(null);
   const [sort, setSort] = useState<ProjectSort>("lastActivityAt");
   const [dir, setDir] = useState<Dir>("desc");
@@ -101,24 +97,20 @@ function ProjectsView({
     }
   };
 
-  const totalAllCost = (api.data ?? []).reduce((s, p) => s + p.cost, 0);
-
   const volumeOf = (p: ProjectRow) =>
     p.inputTokens + p.outputTokens + p.reasoningTokens + p.cacheReadTokens;
 
   const top = [...(api.data ?? [])]
-    .sort((a, b) =>
-      mode === "volume" ? volumeOf(b) - volumeOf(a) : b.cost - a.cost,
-    )
+    .sort((a, b) => volumeOf(b) - volumeOf(a))
     .slice(0, 12)
     .map((p) => ({
       name: p.name ?? basename(p.directory),
       dir: p.directory,
-      value: mode === "volume" ? volumeOf(p) : p.cost,
+      value: volumeOf(p),
     }));
 
   const total = top.reduce((s, d) => s + d.value, 0);
-  const totalLabel = mode === "volume" ? formatTokens(total) : formatCost(total);
+  const totalLabel = formatTokens(total);
 
   return (
     <div className="space-y-6">
@@ -150,9 +142,8 @@ function ProjectsView({
       )}
 
       <ChartCard
-        title={mode === "volume" ? t("projectsChartVolume") : t("projectsChart")}
+        title={t("projectsChartVolume")}
         height={360}
-        right={<ModeSwitch value={mode} onChange={setMode} />}
         subtitle={
           <span>
             {t("cardTotal")}: {totalLabel}
@@ -177,11 +168,7 @@ function ProjectsView({
                 />
                 <XAxis
                   type="number"
-                  tickFormatter={(v) =>
-                    mode === "volume"
-                      ? formatTokens(Number(v))
-                      : formatCost(Number(v))
-                  }
+                  tickFormatter={(v) => formatTokens(Number(v))}
                   fontSize={11}
                 />
                 <YAxis
@@ -191,12 +178,12 @@ function ProjectsView({
                   fontSize={10}
                 />
                 <Tooltip
-                  content={<ProjectTooltip mode={mode} total={total} />}
+                  content={<ProjectTooltip total={total} />}
                   cursor={{ fill: "var(--color-base-300)", opacity: 0.3 }}
                 />
                 <Bar
                   dataKey="value"
-                  name={mode === "volume" ? t("kpiTotalTokens") : t("kpiCost")}
+                  name={t("kpiTotalTokens")}
                   fill="var(--color-primary)"
                 />
                 </BarChart>
@@ -279,13 +266,6 @@ function ProjectsView({
                           {arrow("tokens")}
                         </th>
                         <th
-                          className="cursor-pointer select-none text-right"
-                          onClick={() => setSortField("cost")}
-                        >
-                          {t("kpiCost")}
-                          {arrow("cost")}
-                        </th>
-                        <th
                           className="cursor-pointer select-none"
                           onClick={() => setSortField("lastActivityAt")}
                         >
@@ -303,7 +283,6 @@ function ProjectsView({
                             key={p.directory}
                             row={p}
                             lang={lang}
-                            totalCost={totalAllCost}
                             expanded={expanded}
                             periodQuery={periodQuery}
                             onToggle={() =>
@@ -324,10 +303,10 @@ function ProjectsView({
   );
 }
 
-function ProjectTooltip({ active, payload, mode, total }: any) {
+function ProjectTooltip({ active, payload, total }: any) {
   if (!active || !payload?.length) return null;
   const p = payload[0].payload as { dir: string; value: number };
-  const abs = mode === "volume" ? formatTokens(p.value) : formatCost(p.value);
+  const abs = formatTokens(p.value);
   const ratio = formatRatio(p.value / (total || 1));
   return (
     <div className="rounded-box border border-base-300 bg-base-100 p-2 text-xs shadow">
@@ -344,14 +323,12 @@ function ProjectTooltip({ active, payload, mode, total }: any) {
 function ProjectRows({
   row,
   lang,
-  totalCost,
   expanded,
   onToggle,
   periodQuery,
 }: {
   row: ProjectRow;
   lang: ReturnType<typeof useLang>;
-  totalCost: number;
   expanded: boolean;
   onToggle: () => void;
   periodQuery?: string;
@@ -359,10 +336,8 @@ function ProjectRows({
   const navigate = useNavigate();
   const totalTokens =
     row.inputTokens + row.outputTokens + row.reasoningTokens;
-  const allTokens = totalTokens + row.cacheReadTokens;
+  const allTokens = totalTokens + row.cacheReadTokens + row.cacheWriteTokens;
   const cacheRatio = allTokens > 0 ? row.cacheReadTokens / allTokens : 0;
-  const costShare =
-    totalCost > 0 ? Math.round((row.cost / totalCost) * 100) : 0;
 
   const segments: Array<{
     key: Parameters<typeof t>[0];
@@ -403,7 +378,6 @@ function ProjectRows({
         <td className="text-right">{formatInt(row.sessionCount, lang)}</td>
         <td className="text-right">{formatInt(row.msgCount, lang)}</td>
         <td className="text-right">{formatTokens(allTokens)}</td>
-        <td className="text-right">{formatCost(row.cost)}</td>
         <td className="text-base-content/70">
           {formatRelative(row.lastActivityAt, lang)}
         </td>
@@ -422,7 +396,7 @@ function ProjectRows({
       </tr>
       {expanded && (
         <tr>
-          <td colSpan={7} className="bg-base-100">
+          <td colSpan={6} className="bg-base-100">
             <div className="grid grid-cols-2 gap-4 p-2 lg:grid-cols-4">
               <div className="stat bg-base-200 rounded-box p-3">
                 <div className="stat-title text-xs">{t("kpiCacheHitRatio")}</div>
@@ -432,11 +406,6 @@ function ProjectRows({
                 <div className="stat-desc">
                   {formatTokens(row.cacheReadTokens)} cache read
                 </div>
-              </div>
-              <div className="stat bg-base-200 rounded-box p-3">
-                <div className="stat-title text-xs">{t("kpiCost")}</div>
-                <div className="stat-value text-xl">{formatCost(row.cost)}</div>
-                <div className="stat-desc">{costShare}% {t("ofTotalCost")}</div>
               </div>
               <div className="stat bg-base-200 rounded-box p-3">
                 <div className="stat-title text-xs">{t("colMessages")}</div>
@@ -459,7 +428,7 @@ function ProjectRows({
                   {row.directory}
                 </div>
               </div>
-              <div className="col-span-2 lg:col-span-4">
+              <div className="col-span-2 lg:col-span-3">
                 <div className="mb-1 text-xs opacity-70">
                   {t("colTokenMix")}
                 </div>

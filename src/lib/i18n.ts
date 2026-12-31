@@ -15,7 +15,7 @@ export const i18n = {
   de: {
     // --- App / brand ---
     appTitle: "opencode-usage",
-    appTagline: "Lokales Dashboard für OpenCode-Token- und Kostenverbrauch",
+    appTagline: "Lokales Dashboard für OpenCode-Token-Nutzung",
 
     // --- Navigation ---
     navDashboard: "Dashboard",
@@ -35,14 +35,12 @@ export const i18n = {
 
     // --- KPI labels (dashboard cards) ---
     kpiTotalTokens: "Gesamt-Tokens",
-    kpiCost: "Kosten",
     kpiSessions: "Sessions",
     kpiMessages: "Nachrichten",
     kpiCacheHitRatio: "Cache-Hit-Ratio",
     kpiPeriod: "Zeitraum",
     kpiFrom: "von {from}",
     kpiTo: "bis {to}",
-    kpiCostReferenceHint: "Referenzpreis (Schätzung, nicht abgerechnet): {value}",
 
     // --- Loading / error states ---
     stateLoading: "Lädt…",
@@ -61,12 +59,19 @@ export const i18n = {
     // --- Route page titles ---
     routeDashboard: "Dashboard",
     routeModels: "Modelle",
+    navCache: "Cache",
+    cacheHitRate: "Cache-Hitrate",
+    cacheTrend: "Cache-Hitrate im Zeitverlauf",
+    cacheGroupModel: "Modell",
+    cacheGroupProvider: "Provider",
+    cacheGroupFamily: "Family",
+    cacheGroupLabel: "Gruppe",
+    cacheWriteTokens: "Cache-Write",
     routeProjects: "Projekte",
     routeSessions: "Sessions",
 
     // --- Table headers ---
     colTokens: "Tokens",
-    colCost: "Kosten",
     colMessages: "Nachrichten",
     colCacheRatio: "Cache-Ratio",
     colProject: "Projekt",
@@ -103,8 +108,6 @@ export const i18n = {
 
     // --- Charts / dashboard controls ---
     chartTokenTrend: "Token-Zeitverlauf",
-    chartCostTrend: "Kostenverlauf",
-    seriesCostReference: "Referenzpreis (Schätzung)",
     granularity: "Auflösung",
     granDay: "Tag",
     granWeek: "Woche",
@@ -120,13 +123,11 @@ export const i18n = {
     tokOutputIncl: "Output (inkl. Reasoning)",
     tokReasoning: "Reasoning",
     tokCacheRead: "Cache-Read",
-    ofTotalCost: "der Gesamtkosten",
     seriesOther: "Andere",
     heatmapWeek: "Woche",
     heatmapEmpty: "Keine Aktivität",
     chartTokenShareDay: "Token-Anteile",
     modeVolume: "Volumen",
-    modeCost: "Kosten",
     cardTotal: "Gesamt",
 
     // --- Models page ---
@@ -134,7 +135,6 @@ export const i18n = {
     modelsByProvider: "Token-Anteil nach Anbieter",
     modelsByFamily: "Token-Anteil nach Familie",
     modelsByManufacturer: "Token-Anteil nach Hersteller",
-    modelsTopCost: "Top 10 Modelle nach Kosten",
     modelsTopVolume: "Top 10 Modelle nach Volumen",
     modelsContext: "Kontextfenster",
     modelsMetaLoading: "Modell-Metadaten werden geladen…",
@@ -155,29 +155,12 @@ export const i18n = {
     projectsShowSessions: "Sessions anzeigen",
     filterManufacturer: "Hersteller",
     filterFamily: "Familie",
-    filterFree: "Preis",
     filterAll: "Alle",
-    filterFreeOnly: "Nur gratis",
-    filterFreePaid: "Nur bezahlte",
     filterReset: "Filter zurücksetzen",
-    priceAnalysis: "Preis-Analyse",
-    colTokenMix: "Token-Mix",
-    colListPrice: "Listenpreis / 1M",
-    colEffectivePrice: "Effektiver Preis",
-    colTheoPrice: "Theoret. Preis",
-    colRefCost: "Referenzkosten (Schätzung)",
-    refCostFootnote:
-      "Referenzkosten = Listenpreis-Schätzung aus dem Token-Mix, nie abgerechnet. 0 = kein Listenpreis verfügbar.",
-    priceInput: "Input",
-    priceCacheRead: "Cache-Read",
-    priceOutput: "Output",
-    priceCacheWrite: "Cache-Write",
-    pricePerM: "/ 1M Tokens",
-    footerAvgPrice: "Dein Ø-Preis",
 
     // --- Projects page ---
-    projectsChart: "Top-Projekte nach Kosten",
     projectsChartVolume: "Top-Projekte nach Volumen",
+    colTokenMix: "Token-Mix",
     colLastActivity: "Letzte Aktivität",
     projectNone: "(ohne Projekt)",
 
@@ -239,7 +222,7 @@ export const i18n = {
   en: {
     // --- App / brand ---
     appTitle: "opencode-usage",
-    appTagline: "Local dashboard for OpenCode token and cost usage",
+    appTagline: "Local dashboard for OpenCode token usage",
 
     // --- Navigation ---
     navDashboard: "Dashboard",
@@ -259,14 +242,12 @@ export const i18n = {
 
     // --- KPI labels (dashboard cards) ---
     kpiTotalTokens: "Total tokens",
-    kpiCost: "Cost",
     kpiSessions: "Sessions",
     kpiMessages: "Messages",
     kpiCacheHitRatio: "Cache hit ratio",
     kpiPeriod: "Period",
     kpiFrom: "from {from}",
     kpiTo: "to {to}",
-    kpiCostReferenceHint: "Reference price (estimate, not billed): {value}",
 
     // --- Loading / error states ---
     stateLoading: "Loading…",
@@ -285,12 +266,19 @@ export const i18n = {
     // --- Route page titles ---
     routeDashboard: "Dashboard",
     routeModels: "Models",
+    navCache: "Cache",
+    cacheHitRate: "Cache hit rate",
+    cacheTrend: "Cache hit rate over time",
+    cacheGroupModel: "Model",
+    cacheGroupProvider: "Provider",
+    cacheGroupFamily: "Family",
+    cacheGroupLabel: "Group",
+    cacheWriteTokens: "Cache write",
     routeProjects: "Projects",
     routeSessions: "Sessions",
 
     // --- Table headers ---
     colTokens: "Tokens",
-    colCost: "Cost",
     colMessages: "Messages",
     colCacheRatio: "Cache ratio",
     colProject: "Project",
@@ -327,8 +315,6 @@ export const i18n = {
 
     // --- Charts / dashboard controls ---
     chartTokenTrend: "Token trend",
-    chartCostTrend: "Cost trend",
-    seriesCostReference: "Reference price (estimate)",
     granularity: "Granularity",
     granDay: "Day",
     granWeek: "Week",
@@ -344,13 +330,11 @@ export const i18n = {
     tokOutputIncl: "Output (incl. reasoning)",
     tokReasoning: "Reasoning",
     tokCacheRead: "Cache read",
-    ofTotalCost: "of total cost",
     seriesOther: "Other",
     heatmapWeek: "Week",
     heatmapEmpty: "No activity",
     chartTokenShareDay: "Token share",
     modeVolume: "Volume",
-    modeCost: "Cost",
     cardTotal: "Total",
 
     // --- Models page ---
@@ -358,7 +342,6 @@ export const i18n = {
     modelsByProvider: "Token share by provider",
     modelsByFamily: "Token share by family",
     modelsByManufacturer: "Token share by manufacturer",
-    modelsTopCost: "Top 10 models by cost",
     modelsTopVolume: "Top 10 models by volume",
     modelsContext: "Context window",
     modelsMetaLoading: "Loading model metadata…",
@@ -379,29 +362,12 @@ export const i18n = {
     projectsShowSessions: "Show sessions",
     filterManufacturer: "Manufacturer",
     filterFamily: "Family",
-    filterFree: "Price",
     filterAll: "All",
-    filterFreeOnly: "Free only",
-    filterFreePaid: "Paid only",
     filterReset: "Reset filters",
-    priceAnalysis: "Price analysis",
-    colTokenMix: "Token mix",
-    colListPrice: "List price / 1M",
-    colEffectivePrice: "Effective price",
-    colTheoPrice: "Theoretical price",
-    colRefCost: "Reference cost (estimate)",
-    refCostFootnote:
-      "Reference cost = list-price estimate from token mix, never billed. 0 = no list price available.",
-    priceInput: "Input",
-    priceCacheRead: "Cache read",
-    priceOutput: "Output",
-    priceCacheWrite: "Cache-Write",
-    pricePerM: "/ 1M tokens",
-    footerAvgPrice: "Your avg price",
 
     // --- Projects page ---
-    projectsChart: "Top projects by cost",
     projectsChartVolume: "Top projects by volume",
+    colTokenMix: "Token mix",
     colLastActivity: "Last activity",
     projectNone: "(no project)",
 

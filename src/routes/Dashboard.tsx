@@ -9,7 +9,7 @@
  *  - Stacked token-trend BarChart from getTimeseries() (granularity + groupBy
  *    switches, URL-synced via ?gran= and ?group=; clicking a bar drills into
  *    that day/period)
- *  - Cost-trend LineChart from getTimeseries()
+ *  - Token-trend LineChart from getTimeseries()
  *  - Token-share AreaChart (clicking drills into that day)
  *  - Activity heatmap from getHeatmap() (rows = hours 0-23, columns = weeks;
  *    clicking a cell drills into its busiest day)
@@ -40,7 +40,6 @@ import {
 } from "../lib/api";
 import type { Granularity, GroupBy, HeatmapCell, TimeseriesPoint } from "../lib/types";
 import {
-  formatCost,
   formatDate,
   formatDayMonth,
   formatInt,
@@ -79,9 +78,9 @@ const CATCHER_KEY = "__click";
 
 /**
  * X-Achsen-/Label-Formatierung passend zur Auflösung — von allen
- * Dashboard-Zeitverlauf-Charts gemeinsam genutzt (Token-Trend, Kosten-
- * verlauf, Token-Anteile): „Gesamt" → Pseudo-Bucket-Label, Tag → Kurzdatum,
- * Woche/Monat → Monat(sstart). Vorher nutzten Kosten-/Anteils-Chart immer
+ * Dashboard-Zeitverlauf-Charts gemeinsam genutzt (Token-Trend und
+ * Token-Anteile): „Gesamt" → Pseudo-Bucket-Label, Tag → Kurzdatum,
+ * Woche/Monat → Monat(sstart). Vorher nutzte der Anteils-Chart immer
  * Tages-Labels, auch bei Woche/Monat.
  */
 function granTickFmt(g: Granularity): (day: string) => string {
@@ -312,8 +311,7 @@ export default function Dashboard() {
         />
       )}
 
-      {/* Globale Auflösung: steuert ALLE Daten-Charts (Zeitverlauf,
-          Kostenverlauf, Token-Anteile) — nicht nur den Token-Zeitverlauf. */}
+      {/* Globale Auflösung steuert die Token-Charts. */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <GranularitySwitch
           value={granularity}
@@ -343,18 +341,6 @@ export default function Dashboard() {
         onSelectDay={(d) => {
           if (granularity !== "all") togglePeriod(d, granularity);
         }}
-      />
-
-      {/* The selected period is a GLOBAL drill-down: the trend chart stays the
-          full overview + navigator, while every other panel below reflects the
-          chosen period (KPIs, cost/share/heatmap here; Sessions/Models/Projects
-          on their own routes). The chip in the global filter bar clears it. */}
-      <CostTrendChart
-        key={`cost|${granularity}-${period ?? "all"}-${project ?? "all"}`}
-        granularity={granularity}
-        project={project}
-        from={range?.from}
-        to={range?.to}
       />
 
       <TokenShareChart
@@ -462,13 +448,8 @@ function SummaryKpis({
   }
 
   return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
       <KpiCard label={t("kpiTotalTokens")} value={formatTokens(s.totalTokens)} />
-      <KpiCard
-        label={t("kpiCost")}
-        value={formatCost(s.totalCost)}
-        hint={t("kpiCostReferenceHint", { value: formatCost(s.referenceCost) })}
-      />
       <KpiCard label={t("kpiSessions")} value={formatInt(s.sessionCount, lang)} />
       <KpiCard label={t("kpiMessages")} value={formatInt(s.messageCount, lang)} />
       <KpiCard
@@ -810,128 +791,6 @@ function TokenTrendTooltip({
         {t("cardTotal")}: {formatTokens(total)}
       </div>
     </div>
-  );
-}
-
-function CostTrendChart({
-  granularity,
-  project,
-  from,
-  to,
-}: {
-  granularity: Granularity;
-  project?: string;
-  from?: string;
-  to?: string;
-}) {
-  // When a period is selected globally, drill this chart into that period at day
-  // granularity (the trend chart above stays the full overview navigator).
-  const scoped = from != null && to != null;
-  const g = scoped ? "day" : granularity;
-  const api = usePoll((signal) =>
-    getTimeseries(g, "total", signal, { project, from, to }),
-  );
-  const tickFmt = granTickFmt(g);
-
-  return (
-    <ChartCard
-      title={t("chartCostTrend")}
-      height={260}
-      empty={(api.data?.points?.length ?? 0) === 0}
-    >
-      <AsyncState loading={api.loading} error={api.error} onRetry={api.refetch}>
-        {(() => {
-          const pts = api.data?.points ?? [];
-          if (pts.length === 0) return <EmptyState />;
-          // Reale Kosten und Referenzpreis-Schätzung bleiben getrennt — die
-          // zweite Serie ersetzt nie die erste.
-          const byDay = new Map<string, { cost: number; referenceCost: number }>();
-          for (const p of pts) {
-            const row = byDay.get(p.day) ?? { cost: 0, referenceCost: 0 };
-            row.cost += p.cost;
-            row.referenceCost += p.referenceCost;
-            byDay.set(p.day, row);
-          }
-          const rows = [...byDay.entries()].map(([day, v]) => ({
-            day,
-            cost: v.cost,
-            referenceCost: v.referenceCost,
-          }));
-          return (
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={rows} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" className="stroke-base-300" />
-              <XAxis
-                dataKey="day"
-                tickFormatter={tickFmt}
-                fontSize={11}
-                interval="preserveStartEnd"
-              />
-              <YAxis
-                tickFormatter={(v) => formatCost(Number(v))}
-                fontSize={11}
-                width={56}
-              />
-              <Tooltip
-                formatter={(value, name) =>
-                  `${String(name ?? "")}: ${formatCost(Number(value ?? 0))}`
-                }
-                labelFormatter={(l) => tickFmt(String(l))}
-              />
-              <Legend content={<CostTrendLegend />} />
-              <Bar
-                dataKey="cost"
-                name={t("kpiCost")}
-                fill="var(--color-primary)"
-                radius={[2, 2, 0, 0]}
-              />
-              <Bar
-                dataKey="referenceCost"
-                name={t("seriesCostReference")}
-                fill="var(--color-secondary)"
-                fillOpacity={0.55}
-                stroke="var(--color-secondary)"
-                strokeDasharray="4 2"
-                radius={[2, 2, 0, 0]}
-              />
-              </BarChart>
-            </ResponsiveContainer>
-          );
-        })()}
-      </AsyncState>
-    </ChartCard>
-  );
-}
-
-/**
- * Legende des Kostenverlaufs: Realwert vs. Referenzpreis-Schätzung. Eigene
- * Content-Komponente wie bei den anderen Charts (Recharts 3 rendert
- * Default-Legenden ohne Abstand und ohne Zeichenerklärung für die
- * gestrichelte Referenz-Serie).
- */
-function CostTrendLegend({ payload }: any) {
-  const visible = (payload ?? []).filter((e: any) => e.value != null);
-  if (visible.length === 0) return null;
-  return (
-    <ul className="flex flex-wrap justify-center gap-x-3 gap-y-1 text-xs">
-      {visible.map((e: any) => (
-        <li
-          key={e.dataKey ?? e.value}
-          className="inline-flex items-center gap-1.5"
-        >
-          <span
-            className="inline-block h-2 w-3 rounded-sm"
-            style={{
-              backgroundColor: e.color,
-              ...(e.dataKey === "referenceCost"
-                ? { border: "1px dashed currentColor" }
-                : {}),
-            }}
-          />
-          <span>{e.value}</span>
-        </li>
-      ))}
-    </ul>
   );
 }
 

@@ -6,9 +6,9 @@
  *     global switch — NOT the GroupBy button, which is also labeled
  *     "Gesamt" in German; scoped via the direct-child join of the global
  *     filter row).
- *  2. All three data charts collapse to exactly ONE bucket (single stacked
+ *  2. Both data charts collapse to exactly ONE bucket (single stacked
  *     bar group / single line dot / single area column) and the chart count
- *     stays at 3 (no ghost charts — regression guard from Todo 27).
+ *     stays at 2 (no ghost charts — regression guard from Todo 27).
  *  3. Clicking the single bar does NOT set ?period= (pseudo bucket has no real
  *     date — drilldown guard).
  *  4. Switching back to "Monat" restores multi-bucket rendering.
@@ -38,12 +38,12 @@ test("deep link /?gran=all activates the global 'Gesamt' segment", async ({
   await expect(active).toHaveText(["Gesamt"]);
 });
 
-test("gran=all collapses all three data charts to one bucket", async ({
+test("gran=all collapses both data charts to one bucket", async ({
   page,
 }) => {
   await page.goto("/?gran=all");
   // Charts render async after the remount-fetch — poll until stable.
-  await expect(page.locator(".recharts-wrapper")).toHaveCount(3);
+  await expect(page.locator(".recharts-wrapper")).toHaveCount(2);
 
   const trendBars = page
     .locator(".card", { hasText: "Token-Zeitverlauf" })
@@ -51,11 +51,6 @@ test("gran=all collapses all three data charts to one bucket", async ({
   // 3 Token-Serien × 1 Bucket (seit Runde 7 wird Reasoning in Output
   // gefaltet → Input / Output(inkl. Reasoning) / Cache Read).
   await expect(trendBars).toHaveCount(3);
-
-  const costBars = page
-    .locator(".card", { hasText: "Kostenverlauf" })
-    .locator(".recharts-bar-rectangle");
-  await expect(costBars.first()).toBeVisible(); // single bucket = one bar
 
   const shareBars = page
     .locator(".card", { hasText: "Token-Anteile" })
@@ -68,7 +63,7 @@ test("clicking the single bar under gran=all does NOT set ?period=", async ({
   page,
 }) => {
   await page.goto("/?gran=all");
-  await expect(page.locator(".recharts-wrapper")).toHaveCount(3);
+  await expect(page.locator(".recharts-wrapper")).toHaveCount(2);
 
   const paths = page.locator(".recharts-bar-rectangle path");
   const n = await paths.count();
@@ -87,7 +82,7 @@ test("switching back to 'Monat' restores multi-bucket rendering", async ({
   page,
 }) => {
   await page.goto("/?gran=all");
-  await expect(page.locator(".recharts-wrapper")).toHaveCount(3);
+  await expect(page.locator(".recharts-wrapper")).toHaveCount(2);
 
   await globalGranButtons(page).filter({ hasText: "Monat" }).click();
 

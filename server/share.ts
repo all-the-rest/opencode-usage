@@ -59,7 +59,6 @@ export interface ShareData {
   inputTokens: number;
   outputTokens: number;
   reasoningTokens: number;
-  cost: number;
   msgCount: number;
   sessionCount: number;
   cacheHitRatio: number;
@@ -151,11 +150,6 @@ function fmtTokens(n: number): string {
   return String(Math.round(n));
 }
 
-function fmtCost(n: number): string {
-  if (!Number.isFinite(n)) return "$0.00";
-  return "$" + n.toFixed(2);
-}
-
 function fmtRatio(ratio: number): string {
   if (!Number.isFinite(ratio)) return "0%";
   return (ratio * 100).toFixed(1) + "%";
@@ -183,7 +177,6 @@ const LABELS = {
     splitIn: "Input (+ Cache Write)",
     splitCached: "Cached",
     splitOut: "Output",
-    cost: "Kosten",
     messages: "Nachrichten",
     sessions: "Sessions",
     cacheHit: "Cache-Hit",
@@ -207,7 +200,6 @@ const LABELS = {
     splitIn: "Input (+ cache write)",
     splitCached: "Cached",
     splitOut: "Output",
-    cost: "Cost",
     messages: "Messages",
     sessions: "Sessions",
     cacheHit: "Cache hit",
@@ -265,7 +257,6 @@ export function getShareData(
               COALESCE(SUM(reasoning_tokens), 0) AS reasoningTokens,
               COALESCE(SUM(cache_read), 0) AS cacheRead,
               COALESCE(SUM(cache_write), 0) AS cacheWrite,
-              COALESCE(SUM(cost), 0) AS cost,
               COALESCE(SUM(msg_count), 0) AS msgCount
        FROM daily_agg
        WHERE day BETWEEN ? AND ?${pj.sql}`,
@@ -277,7 +268,6 @@ export function getShareData(
         reasoningTokens: number;
         cacheRead: number;
         cacheWrite: number;
-        cost: number;
         msgCount: number;
       }
     | undefined;
@@ -464,7 +454,6 @@ export function getShareData(
     inputTokens,
     outputTokens,
     reasoningTokens,
-    cost: num(kpiRow?.cost),
     msgCount: num(kpiRow?.msgCount),
     sessionCount,
     cacheHitRatio: cacheHitRatio(
@@ -558,7 +547,6 @@ export function renderShareCard(data: ShareData): string {
   const maxProj = Math.max(1, ...data.topProjects.map((p) => p.tokens));
 
   const kpiCells: Array<[string, string]> = [
-    [L.cost, fmtCost(data.cost)],
     [L.messages, fmtTokens(data.msgCount)],
     [L.sessions, String(data.sessionCount)],
     [L.cacheHit, fmtRatio(data.cacheHitRatio)],
