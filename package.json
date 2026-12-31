@@ -9,6 +9,8 @@
   "scripts": {
     "dev": "vite",
     "dev:all": "tsx scripts/dev-all.ts",
+    "share": "tsx scripts/share.ts",
+    "unshare": "tsx scripts/share.ts stop",
     "sync": "tsx scripts/extract.ts",
     "watch": "tsx scripts/watch.ts",
     "prune-source": "tsx scripts/prune-source.ts",

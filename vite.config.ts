@@ -31,8 +31,9 @@ export default defineConfig({
       .split(",")
       .map((host) => host.trim())
       .filter(Boolean),
+    // `dev:all` gibt den tatsächlich gewählten API-Port separat an Vite weiter.
     proxy: {
-      "/api": "http://127.0.0.1:3712",
+      "/api": `http://127.0.0.1:${process.env.DEV_API_PROXY_PORT ?? "3712"}`,
     },
   },
   build: {

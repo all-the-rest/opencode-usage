@@ -34,6 +34,7 @@ if ! command -v pnpm >/dev/null 2>&1; then
 fi
 
 echo "→ Starte pnpm dev:all in $(pwd)"
+echo "  Freie Ports werden automatisch gewählt; Frontend-URL erscheint in der Ausgabe."
 echo "  Beenden mit Strg+C. Danach Fenster schließen."
 echo ""
 

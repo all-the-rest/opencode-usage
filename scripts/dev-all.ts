@@ -2,16 +2,20 @@
 //
 // Startet alle drei Prozesse, die für `pnpm dev` nötig sind:
 //   1. watch  – Extractor im Watch-Modus (opencode.db → data/stats.db)
-//   2. api    – Hono-API auf :3712
-//   3. web    – Vite-Dev-Server auf :5173 (proxied /api → :3712)
+//   2. api    – Hono-API auf :3712 (oder nächstfreier Port)
+//   3. web    – Vite-Dev-Server auf :5173 (oder nächstfreier Port),
+//               proxied /api → gewählter API-Port
 //
 // Verhalten:
+//   - Belegte Standardports werden automatisch umgangen (DEV_API_PORT /
+//     DEV_WEB_PORT setzen einen bevorzugten Startport).
 //   - Jede Ausgabezeile ist mit [watch]/[api]/[web] farbig präfixiert.
 //   - Strg+C beendet ALLE Prozesse sauber (SIGTERM → SIGKILL-Fallback).
 //   - Bricht ein Prozess unerwartet ab, wird der komplette Stack
 //     heruntergefahren (Fail-fast, kein Halbwissen über tote Teile).
 import { spawn, type ChildProcess } from "node:child_process";
 import { devListenHost } from "../server/binding";
+import { findDevPorts, preferredDevPorts } from "./ports";
 
 const COLORS = {
   cyan: "\x1b[36m",
@@ -80,24 +84,32 @@ function start(
   });
 }
 
+const { apiPreferred, webPreferred } = preferredDevPorts();
+const ports =
+  process.env.DEV_PORTS_FIXED === "1"
+    ? { apiPort: apiPreferred, webPort: webPreferred }
+    : await findDevPorts(apiPreferred, webPreferred);
+if (ports.apiPort === ports.webPort) {
+  throw new Error("API- und Frontend-Port müssen verschieden sein.");
+}
+const { apiPort, webPort } = ports;
+const webHost = devListenHost(process.env);
+
 start("watch", COLORS.cyan, "pnpm", ["exec", "tsx", "scripts/watch.ts"]);
-// API mit `tsx watch` → Server-Änderungen (server/**) werden automatisch
-// neu geladen, wie der Extractor-Watch und der Vite-HMR es für die anderen
-// Teile schon tun — kein manueller Neustart des Stacks mehr nötig.
-// NODE_ENV=development: :3712 serviert NUR die API (kein stale dist/),
-// das Frontend kommt live von Vite unter http://localhost:5173/.
 start(
   "api",
   COLORS.magenta,
   "pnpm",
   ["exec", "tsx", "watch", "server/index.ts"],
-  { NODE_ENV: "development" },
+  { NODE_ENV: "development", PORT: String(apiPort) },
 );
-// Explizites IPv4-Loopback bleibt sowohl lokal als auch hinter einem bewusst
-// konfigurierten lokalen Proxy erreichbar. DEV_HOST überschreibt dieses Binding.
-const WEB_HOST = devListenHost(process.env);
-start("web", COLORS.yellow, "pnpm", ["exec", "vite", "--host", WEB_HOST]);
+start(
+  "web",
+  COLORS.yellow,
+  "pnpm",
+  ["exec", "vite", "--host", webHost, "--port", String(webPort), "--strictPort"],
+  { DEV_API_PROXY_PORT: String(apiPort) },
+);
 
-console.log(
-  `[dev-all] Läuft: watch + api (:3712) + vite (:5173). Beenden mit Strg+C.`,
-);
+console.log(`[dev-all] API-Port: ${apiPort}; Frontend: http://localhost:${webPort}/`);
+console.log("[dev-all] Beenden mit Strg+C.");

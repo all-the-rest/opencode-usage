@@ -30,16 +30,22 @@ Reihenfolge sync → Preflight → Delta-Archiv → Delete (Archiv je Cutoff-Mon
   `Lang = "de" | "en"`, Plain-Object-Dictionary, `{placeholder}`-Interpolation, keine Library.
 - Model-Metadaten: `@opencode-ai/models` → `make().providers()` (ProviderMap: provider.id/name,
   models mit id/name/family/limit/cost).
-- Server: Hono + @hono/node-server, Port 3712; dev proxied via vite (/api → localhost:3712),
+- Server: Hono + @hono/node-server, Standardport 3712. `dev:all` kann bei
+  belegtem Port ausweichen; Vites `/api`-Proxy folgt dem gewählten API-Port.
   `pnpm start` serviert API + `dist/` statisch.
 
 ## Befehle
-- `pnpm dev:all` – **Komplette Dev-Umgebung mit EINEM Befehl**: Extractor-Watch + Hono-API
-  (:3712) + Vite (:5173), präfixierte Ausgaben ([watch]/[api]/[web]); Strg+C beendet alle
-  sauber, bricht einer ab, stoppt der ganze Stack. API via `tsx watch` (server/** → Auto-Reload),
-  Frontend via Vite-HMR — kein Stack-Neustart nötig. In Dev serviert :3712 **nur die API**; das
-  LIVE-Dashboard http://localhost:5173/ ist der normale Weg. Daten aus `data/stats.db`; ohne
-  laufenden Watch/Sync fehlt der aktuelle Tag (Heilung: `pnpm sync`).
+- `pnpm dev:all` – **Komplette Dev-Umgebung mit EINEM Befehl**: Extractor-Watch
+  + Hono-API (bevorzugt :3712) + Vite (bevorzugt :5173), präfixierte Ausgaben
+  ([watch]/[api]/[web]); belegte Ports werden automatisch übersprungen; gewählte
+  Ports und Frontend-URL stehen in der Ausgabe. `DEV_API_PORT`/`DEV_WEB_PORT`
+  setzen bevorzugte Startports. Strg+C beendet alle sauber, bricht ein Prozess
+  ab, stoppt der ganze Stack. API via `tsx watch` (server/** → Auto-Reload),
+  Frontend via Vite-HMR. In Dev serviert der API-Port **nur die API**.
+- `pnpm share` – Dev-Stack starten und das Frontend über Tailscale Serve im
+  Tailnet teilen. Beendet den Stack mit Strg+C; danach `pnpm unshare` ausführen.
+- `pnpm unshare` – setzt die gesamte Tailscale-Serve-Konfiguration dieses
+  Geräts zurück.
 - `pnpm sync` – Extractor einmalig/inkrementell (nötig, wenn stats.db hinter opencode.db
   zurückhängt, z. B. nach Reboot ohne Watch)
 - `pnpm watch` – Extractor Watch-Modus (allein)
@@ -55,6 +61,12 @@ Reihenfolge sync → Preflight → Delta-Archiv → Delete (Archiv je Cutoff-Mon
 - `pnpm test:screenshots` – Playwright-Screenshots (`tests/screenshots/`); nur lokal, nicht in CI.
   Browser und zwei Frontends nötig: `SCREENSHOT_FILLED_URL` (Standard `http://localhost:3712`)
   und `SCREENSHOT_EMPTY_URL` (leere Test-DB, `http://localhost:3713`); `dev:all` allein reicht nicht.
+
+### Startup-Checkliste (Dev)
+1. `pnpm dev:all` (oder einzeln: `pnpm watch` + `pnpm start` + `pnpm dev`)
+2. Dashboard: URL aus der `dev:all`-Ausgabe (normalerweise
+   http://localhost:5173/) — Daten kommen aus `data/stats.db`;
+   ohne laufenden Watch/Sync fehlt der aktuelle Tag (Heilung: `pnpm sync`).
 
 ## Workflow
 - `agents.todo.md` ist die Todo-Quelle der Wahrheit. Neue Todos dort eintragen.
