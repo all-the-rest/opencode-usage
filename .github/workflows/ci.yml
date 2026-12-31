@@ -29,3 +29,6 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm test:prune
+      - run: pnpm test:period
+        env:
+          TZ: Europe/Vienna
