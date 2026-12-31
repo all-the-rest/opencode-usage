@@ -80,7 +80,7 @@ export default function ProjectFilterBar() {
               <span className="max-w-48 truncate">{project}</span>
               <button
                 type="button"
-                className="cursor-pointer opacity-70 hover:opacity-100"
+                className="inline-flex min-h-6 min-w-6 cursor-pointer items-center justify-center opacity-70 hover:opacity-100"
                 aria-label={t("globalProjectAll")}
                 title={t("globalProjectAll")}
                 onClick={() => update("")}
@@ -101,7 +101,7 @@ export default function ProjectFilterBar() {
               </span>
               <button
                 type="button"
-                className="cursor-pointer opacity-70 hover:opacity-100"
+                className="inline-flex min-h-6 min-w-6 cursor-pointer items-center justify-center opacity-70 hover:opacity-100"
                 aria-label={t("rangeClear")}
                 title={t("rangeClear")}
                 onClick={clearPeriod}

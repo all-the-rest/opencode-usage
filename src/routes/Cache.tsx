@@ -67,7 +67,7 @@ const LINE_DASHES = ["", "5 3", "2 2", "7 3 2 3"];
 
 /** Total series style (first lineKey). */
 function totalLineStyle(): { color: string; dash: string } {
-  return { color: LINE_COLORS[0]!, dash: "" };
+  return { color: LINE_COLORS[0]!, dash: "1 2" };
 }
 
 /** Style for the n-th non-total charted series (0-based). */
@@ -79,12 +79,30 @@ function seriesStyleForIndex(index: number): { color: string; dash: string } {
 }
 
 /** Fallback style for table rows that are not charted (hash of the key). */
-function hashLineStyle(key: string): { color: string; dash: string } {
+function lineStyleIndex(key: string): number {
   let hash = 0;
   for (const character of key) {
     hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
   }
-  return seriesStyleForIndex(hash % 24);
+  return hash % 24;
+}
+
+function hashLineStyle(key: string): { color: string; dash: string } {
+  return seriesStyleForIndex(lineStyleIndex(key));
+}
+
+/** Give simultaneously charted groups distinct, deterministic styles. */
+function uniqueLineStyles(keys: readonly string[]) {
+  const styles = new Map<string, { color: string; dash: string }>();
+  const used = new Set<number>();
+  for (const key of [...new Set(keys)].sort()) {
+    const preferred = lineStyleIndex(key);
+    let slot = preferred;
+    while (used.has(slot)) slot = (slot + 1) % 24;
+    used.add(slot);
+    styles.set(key, seriesStyleForIndex(slot));
+  }
+  return styles;
 }
 
 export default function Cache() {
@@ -182,7 +200,7 @@ function CacheView({
     .filter((row) => selectedKeys.has(row.key))
     .sort((a, b) => volumeOf(b) - volumeOf(a))
     .slice(0, CACHE_TREND_MAX_SERIES);
-  const chartIndexByKey = new Map(chartedRows.map((row, index) => [row.key, index]));
+  const chartStyles = uniqueLineStyles(chartedRows.map((row) => row.key));
   const rawSeriesKeys = params
     .getAll(CACHE_SERIES_PARAM)
     .filter((key) => key.length > 0);
@@ -308,10 +326,10 @@ function CacheView({
         >
           {t("cacheSelectNone")}
         </button>
-        <span className="text-sm text-base-content/70" aria-live="polite">
+        <span className="text-sm text-base-content" aria-live="polite">
           {t("cacheSelectedCount", { count: selectedKeys.size })}
         </span>
-        <span id="cache-trend-help" className="text-sm text-base-content/70">
+        <span id="cache-trend-help" className="text-sm text-base-content">
           {t("cacheTrendHelp")}
         </span>
         <span className="inline-flex items-center gap-1 text-sm">
@@ -330,7 +348,7 @@ function CacheView({
         </span>
       </div>
       {isCapped && (
-        <p className="text-sm text-base-content/70" role="note">
+        <p className="text-sm text-base-content" role="note">
           {t("cacheChartCapNote", {
             shown: chartedRows.length,
             count: selectedKeys.size,
@@ -386,9 +404,7 @@ function CacheView({
             {sortHeader(t("colMessages"), "messageCount")}{sortHeader(t("tokInput"), "inputTokens")}
             {sortHeader(t("tokCacheRead"), "cacheReadTokens")}{sortHeader(t("cacheWriteTokens"), "cacheWriteTokens")}</tr></thead>
           <tbody>{rows.map((row) => {
-            const chartIndex = chartIndexByKey.get(row.key);
-            const style =
-              chartIndex != null ? seriesStyleForIndex(chartIndex) : hashLineStyle(row.key);
+            const style = chartStyles.get(row.key) ?? hashLineStyle(row.key);
             return <tr key={row.key}>
             <td className="sticky left-0 z-10 w-20 bg-base-100 px-2">
               <span className="inline-flex min-h-6 min-w-6 items-center gap-2">
@@ -578,6 +594,7 @@ function TrendChart({
     { key: CACHE_TOTAL_KEY, label: t("cacheTrendTotal") },
     ...seriesKeys.map((key) => ({ key, label: labelByKey.get(key) ?? key })),
   ];
+  const chartStyles = uniqueLineStyles(seriesKeys);
   const focusedLineKey =
     hoveredLineKey ?? (seriesKeys.length === 1 ? seriesKeys[0]! : null);
   const visiblePoints = points.filter((point) => point.key === CACHE_TOTAL_KEY || seriesKeys.includes(point.key));
@@ -604,7 +621,10 @@ function TrendChart({
     : undefined;
 
   function styleForLineIndex(index: number): { color: string; dash: string } {
-    return index === 0 ? totalLineStyle() : seriesStyleForIndex(index - 1);
+    const line = lineKeys[index];
+    return line?.key === CACHE_TOTAL_KEY
+      ? totalLineStyle()
+      : chartStyles.get(line?.key ?? "") ?? hashLineStyle(line?.key ?? "");
   }
 
   function startChartSelection(event: ReactMouseEvent<HTMLDivElement>) {
@@ -809,7 +829,7 @@ function TrendChart({
                                   <dl className="mt-1 grid grid-cols-2 gap-x-3 gap-y-2">
                                     {metrics.map(([label, value]) => (
                                       <div key={label} className="min-w-0">
-                                        <dt className="truncate text-[10px] leading-tight text-base-content/65">
+                                        <dt className="truncate text-[10px] leading-tight text-base-content">
                                           {label}
                                         </dt>
                                         <dd className="truncate text-xs font-medium tabular-nums">
@@ -862,7 +882,7 @@ function TrendChart({
             tabIndex={0}
           >
             <table className="table table-sm w-max min-w-full">
-              <caption className="py-2 text-left text-sm text-base-content/70">
+              <caption className="py-2 text-left text-sm text-base-content">
                 {t("cacheDailyCaption")}
               </caption>
               <thead>

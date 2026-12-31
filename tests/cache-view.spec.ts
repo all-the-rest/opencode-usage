@@ -29,8 +29,28 @@ test("cache table sorting and trend selection stay URL-synced", async ({
     rowCount,
   );
   await expect(lines(page)).toHaveCount(Math.min(rowCount, 20) + 1);
+  const lineStyles = await lines(page).evaluateAll((paths) =>
+    paths.map(
+      (path) =>
+        `${path.getAttribute("stroke")}|${path.getAttribute("stroke-dasharray") ?? ""}`,
+    ),
+  );
+  expect(new Set(lineStyles).size).toBe(lineStyles.length);
   if (rowCount > 20) {
     await expect(page.getByRole("note")).toContainText(/Top 20/);
+  }
+});
+
+test("global filter chip clear controls meet the 24px target size", async ({
+  page,
+}) => {
+  await page.goto("/cache?period=2026-03-03&pperiod=day&project=fixture");
+  for (const selector of [".badge-primary button", ".badge-secondary button"]) {
+    const clearButton = page.locator(selector);
+    await expect(clearButton).toBeVisible();
+    const box = await clearButton.boundingBox();
+    expect(box?.width).toBeGreaterThanOrEqual(24);
+    expect(box?.height).toBeGreaterThanOrEqual(24);
   }
 });
 
