@@ -31,8 +31,7 @@ import {
 import { t, useLang } from "../lib/i18n";
 import { AsyncState } from "../components/Async";
 import { ChartCard } from "../components/ChartCard";
-import { readPeriodParam } from "../components/ProjectFilterBar";
-import { periodRange } from "../lib/period";
+import { periodQueryString, periodRange, readPeriodParam } from "../lib/period";
 
 type Dir = "asc" | "desc";
 type ProjectSort =
@@ -47,11 +46,9 @@ export default function Projects() {
   const project = searchParams.get("project") ?? "";
   // Global period filter (set via the trend chart) scopes the project breakdown.
   const period = readPeriodParam(searchParams);
-  const range = period ? periodRange(period.start, period.unit) : null;
+  const range = period ? periodRange(period) : null;
   // Keep the drill-down alive when jumping from a project into its sessions.
-  const periodQuery = period
-    ? `period=${encodeURIComponent(period.start)}&pperiod=${encodeURIComponent(period.unit)}`
-    : "";
+  const periodQuery = periodQueryString(period);
   // Remount (and thus re-fetch) whenever the global project or period changes.
   return (
     <ProjectsView
@@ -336,8 +333,10 @@ function ProjectRows({
   const navigate = useNavigate();
   const totalTokens =
     row.inputTokens + row.outputTokens + row.reasoningTokens;
-  const allTokens = totalTokens + row.cacheReadTokens + row.cacheWriteTokens;
-  const cacheRatio = allTokens > 0 ? row.cacheReadTokens / allTokens : 0;
+  const cacheDenominator =
+    row.inputTokens + row.cacheReadTokens + row.cacheWriteTokens;
+  const cacheRatio =
+    cacheDenominator > 0 ? row.cacheReadTokens / cacheDenominator : 0;
 
   const segments: Array<{
     key: Parameters<typeof t>[0];
@@ -377,7 +376,7 @@ function ProjectRows({
         </td>
         <td className="text-right">{formatInt(row.sessionCount, lang)}</td>
         <td className="text-right">{formatInt(row.msgCount, lang)}</td>
-        <td className="text-right">{formatTokens(allTokens)}</td>
+        <td className="text-right">{formatTokens(totalTokens + row.cacheReadTokens)}</td>
         <td className="text-base-content/70">
           {formatRelative(row.lastActivityAt, lang)}
         </td>

@@ -28,6 +28,39 @@ Nachrichten auf ~97 % bei 101+). Sessions mit weniger als 20 Nachrichten sind
 standardmäßig ausgeblendet, da sich die Ratio erst nach dem Kontextaufbau
 stabilisiert (Threshold per URL-Parameter `?minMessages=` konfigurierbar).
 
+### Die Cache-Seite: Zeitraum, Trend-Verhalten, Tastatur
+
+- **Zeitraum-Vertrag** (`period` / `pperiod` / `periodEnd`, siehe
+  `src/lib/period.ts`): `day|week|month` meinen den Kalender-Bucket um
+  `period=<Start>`; `pperiod=range` ist ein **explizites, inklusives**
+  Von-bis-Fenster `period=<from>&periodEnd=<to>`. Der Server lehnt
+  unvollständige, kalendarisch ungültige (z. B. `2026-02-30`) oder umgekehrte
+  `from`/`to`-Paare mit 400 ab (`server/dateRange.ts`).
+- **Sparse Trend**: Eine Gruppe bekommt nur an Tagen einen Punkt, an denen
+  sie Nutzung hat — Lücken werden **nicht** mit 0 aufgefüllt (im Diagramm
+  Lücke, in der Tabelle „Tageswerte" als `—`). Die Gesamt-Linie
+  (`CACHE_TOTAL_KEY = "__total"`, ein Sentinel; das Label übersetzt der
+  Client) hat pro Tag mit irgendeiner Nutzung einen Punkt.
+- **Begrenzte Antwort**: `/cache-trend` liefert standardmäßig nur die Top-5-
+  Gruppen nach Volumen (Input + Cache-Read + Cache-Write) plus Gesamt;
+  explizite `series=`-Keys (leer = keine Auswahl) werden als Auswahl
+  respektiert, aber auf die Top-20 nach Volumen begrenzt (Server *und*
+  Diagramm). „Alle auswählen" behält die volle Auswahl in Tabelle/URL —
+  das Diagramm zeigt nur die Top 20 und sagt das mit einem Hinweis dazu.
+  Es gibt keinen Cross-Request-Cache (die `stats.db` ändert sich per
+  Watcher); Modell-Metadaten werden nur pro Request gecached.
+- **Tastatur/Assistive Technik statt nur Drag**: Über den Graphen ziehen
+  geht weiterhin, aber es gibt keinen Brush-Slider mehr. Stattdessen:
+  Datumsfelder **Von/Bis + „Zeitraum übernehmen"** (explizites
+  Commit-Paar, ohne Halb-Zustände in der URL), im fokussierten Diagramm
+  **Pfeiltasten** bewegen den Tag (Tooltip zeigt dann *alle* dargestellten
+  Serien, nicht nur Gesamt), **Enter** wählt den Tag als Tagesfilter,
+  **Esc** löscht Hover/Kb-Status. Das Diagramm ist kein `role=img`; die
+  „Tageswerte"-Tabelle (aufklappbar) ist das textuelle Äquivalent der Serie.
+- **Mobile Tabelle**: Die Gruppen-Tabelle läuft in einer beschrifteten,
+  fokussierbaren Scroll-Region mit stabilen (sticky) Auswahl-/Label-
+  Spalten — die Seite selbst wird nie breiter als der Viewport.
+
 ## Architektur
 
 ```
@@ -88,6 +121,7 @@ pnpm dev     # Vite Dev-Server auf :5173, proxied /api → :3712 (Terminal 3)
 | `pnpm build` | Typecheck + Produktionsbuild nach `dist/` |
 | `pnpm typecheck` | Nur Typecheck |
 | `pnpm test:screenshots` | UI-Review-Screenshots (Playwright, siehe `tests/screenshots/`) |
+| `pnpm test:contract` | Node/tsx-Vertragstests (Cache-Ratio, Metadaten-Familien, Perioden inkl. Property-Tests, Cache-Gruppen/Trend, Datumsbereichs-Validierung) — läuft auch in CI |
 
 ## Datenschema & Datenschutz
 

@@ -52,8 +52,7 @@ import { t, useLang } from "../lib/i18n";
 import { AsyncState, EmptyState } from "../components/Async";
 import { ChartCard } from "../components/ChartCard";
 import { paletteColor } from "../components/colors";
-import { readPeriodParam } from "../components/ProjectFilterBar";
-import { periodRange } from "../lib/period";
+import { periodRange, readPeriodParam } from "../lib/period";
 
 type SortKey = "msgCount" | "tokens" | "totalTokens";
 type SortDir = "asc" | "desc";
@@ -63,7 +62,7 @@ export default function Models() {
   const project = searchParams.get("project") ?? "";
   // Global period filter (set via the trend chart) scopes the model breakdown.
   const period = readPeriodParam(searchParams);
-  const range = period ? periodRange(period.start, period.unit) : null;
+  const range = period ? periodRange(period) : null;
   // Remount (and thus re-fetch) whenever the global project or period changes.
   return (
     <ModelsView

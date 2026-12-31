@@ -610,9 +610,9 @@ export function renderShareCard(data: ShareData): string {
     `<text x="${W - 64}" y="${heroBase}" font-size="21" fill="${P.heroLabel}" text-anchor="end">${esc(L.splitIn)} ${esc(fmtTokens(inputShare))} · ${esc(L.splitCached)} ${esc(fmtTokens(data.cacheReadTokens))} · ${esc(L.splitOut)} ${esc(fmtTokens(outputShare))}</text>`,
   );
 
-  // KPI-Zeile (4 Zellen)
+  // KPI-Zeile
   const kpiY = y + 128 + shift;
-  const cellW = (W - 128) / 4;
+  const cellW = (W - 128) / kpiCells.length;
   kpiCells.forEach(([label, value], i) => {
     const x = 64 + i * cellW;
     parts.push(

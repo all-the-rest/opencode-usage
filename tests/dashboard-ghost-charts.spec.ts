@@ -105,20 +105,33 @@ test("bar click sets ?period=…&pperiod=day; integrated drill-down; chip ✕ cl
   ).toBeAttached({ timeout: 15_000 });
   // Click the tallest visible bar of the token-trend chart via real mouse
   // events (zero-height segments of stacked series are skipped).
-  const target = await trendCard()
-    .locator(".recharts-bar-rectangle path")
-    .evaluateAll((els) => {
-      let best: { x: number; y: number } | null = null;
-      let bestH = 0;
-      for (const el of els) {
-        const r = el.getBoundingClientRect();
-        if (r.width >= 2 && r.height > bestH) {
-          bestH = r.height;
-          best = { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-        }
-      }
-      return best;
-    });
+  // Poll until a bar has actually animated to a visible size — measuring
+  // during the entry animation yields height-0 rects.
+  let target: { x: number; y: number } | null = null;
+  await expect
+    .poll(async () => {
+      target = await trendCard()
+        .locator(".recharts-bar-rectangle path")
+        .evaluateAll((els) => {
+          let bestEl: Element | null = null;
+          let bestH = 0;
+          for (const el of els) {
+            const r = el.getBoundingClientRect();
+            if (r.width >= 2 && r.height > bestH) {
+              bestH = r.height;
+              bestEl = el;
+            }
+          }
+          if (!bestEl) return null;
+          // The trend chart sits below the fold — scroll it into the
+          // viewport so the real mouse click actually lands on the bar.
+          bestEl.scrollIntoView({ block: "center" });
+          const r = bestEl.getBoundingClientRect();
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+        });
+      return target;
+    }, { timeout: 15_000 })
+    .not.toBeNull();
   expect(target, "token-trend chart should have a visible bar").not.toBeNull();
   await page.mouse.click(target!.x, target!.y);
 

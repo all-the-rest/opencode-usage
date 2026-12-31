@@ -98,6 +98,19 @@ export interface CacheAnalysis {
 }
 
 export type CacheGroupBy = "model" | "provider" | "family";
+
+/**
+ * Sentinel key of the overall ("total") series in cache-trend points. It is
+ * the only non-group key a trend response contains; the client translates it
+ * (i18n `cacheTrendTotal`) instead of displaying a server-provided label, so
+ * the server never hardcodes a localized word. A real group key can never
+ * collide: model keys contain "/", provider/family keys are catalog ids.
+ */
+export const CACHE_TOTAL_KEY = "__total" as const;
+/** Default number of non-total series /api/stats/cache-trend returns. */
+export const CACHE_TREND_DEFAULT_SERIES = 5;
+/** Hard cap: at most this many non-total series are charted/returned. */
+export const CACHE_TREND_MAX_SERIES = 20;
 export interface CacheGroupRow {
   key: string;
   label: string;
@@ -105,15 +118,17 @@ export interface CacheGroupRow {
   inputTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
-  hitRate: number;
+  cacheHitRatio: number;
 }
 export interface CacheTrendPoint {
+  key: string; // CACHE_TOTAL_KEY for the overall series; otherwise grouping key
+  label: string; // for CACHE_TOTAL_KEY this is the sentinel itself (client translates)
   day: string;
   messageCount: number;
   inputTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
-  hitRate: number;
+  cacheHitRatio: number;
 }
 
 export interface HeatmapCell {

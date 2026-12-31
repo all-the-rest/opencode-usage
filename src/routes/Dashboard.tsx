@@ -53,7 +53,11 @@ import { t, useLang, getLang, type Lang } from "../lib/i18n";
 import { AsyncState, EmptyState, ErrorState, Spinner } from "../components/Async";
 import { ChartCard } from "../components/ChartCard";
 import { KpiCard } from "../components/KpiCard";
-import { periodRange, type PeriodUnit } from "../lib/period";
+import {
+  periodRangeFromParams,
+  togglePeriodParam,
+  type BucketUnit,
+} from "../lib/period";
 import { paletteColor } from "../components/colors";
 import { OTHER_MANUFACTURER } from "../lib/manufacturers";
 import ShareDialog, {
@@ -112,9 +116,6 @@ function foldReasoningIntoOutput(
 
 type Row = Record<string, number | string>;
 
-/** Global period filter: selected bucket start ("YYYY-MM-DD") + its unit. */
-const PERIOD_PARAM = "period";
-const PPERIOD_PARAM = "pperiod";
 /** URL param for the token-trend granularity (?gran=day|week|month|all). */
 const GRAN_PARAM = "gran";
 /** URL param for the token-trend grouping (?group=total|provider|…). */
@@ -170,21 +171,12 @@ export default function Dashboard() {
   // URL — only explicit user interaction writes params.
   const [searchParams, setSearchParams] = useSearchParams();
   const project = readProjectParam(searchParams);
-  // Globaler Zeitraum-Filter: ?period=<start>&pperiod=<day|week|month>.
+  // Global date filter: bucket drill-down or explicit range (see lib/period).
   // Ein crafted Wert (z. B. ?period=summary) würde sonst als Key-Fragment
-  // fremde Sibling-Keys kollidieren (gleiche Bugklasse wie Ghost-Charts).
-  const periodRaw = searchParams.get(PERIOD_PARAM);
-  const pperiodRaw = searchParams.get(PPERIOD_PARAM);
-  const periodUnit: PeriodUnit | null =
-    pperiodRaw === "day" || pperiodRaw === "week" || pperiodRaw === "month"
-      ? pperiodRaw
-      : null;
-  const period =
-    periodRaw != null && /^\d{4}-\d{2}-\d{2}$/.test(periodRaw) && periodUnit
-      ? periodRaw
-      : null;
+  // fremde Sibling-Keys kollidieren (gleiche Bugklasse wie Ghost-Charts) —
+  // readPeriodParam validates calendar dates + unit before anything uses them.
   // Explicit from/to window for the selected period; null = no global filter.
-  const range = period && periodUnit ? periodRange(period, periodUnit) : null;
+  const range = periodRangeFromParams(searchParams);
   const granularity = parseEnumParam(
     searchParams.get(GRAN_PARAM),
     GRANULARITIES,
@@ -221,16 +213,8 @@ export default function Dashboard() {
    * the trend chart's `day` field) and `unit` its granularity. Clicking the
    * already-selected period clears it again. Preserves all other query params.
    */
-  const togglePeriod = (start: string, unit: PeriodUnit) => {
-    const params = new URLSearchParams(searchParams);
-    if (period === start && periodUnit === unit) {
-      params.delete(PERIOD_PARAM);
-      params.delete(PPERIOD_PARAM);
-    } else {
-      params.set(PERIOD_PARAM, start);
-      params.set(PPERIOD_PARAM, unit);
-    }
-    setSearchParams(params);
+  const togglePeriod = (start: string, unit: BucketUnit) => {
+    setSearchParams(togglePeriodParam(searchParams, { start, unit }));
   };
 
   /** Write a filter param while preserving all other query params. */
@@ -325,7 +309,7 @@ export default function Dashboard() {
           Tag=heute, Woche=aktuelle KW (Mo–So), Monat=laufender Monat,
           All=gesamte Historie (kein from/to). */}
       <SummaryKpis
-        key={`summary|${granularity}-${period ?? "all"}-${project ?? "all"}`}
+        key={`summary|${granularity}-${range?.from ?? "all"}-${range?.to ?? ""}-${project ?? "all"}`}
         granularity={granularity}
         project={project}
         from={range?.from}
@@ -333,10 +317,12 @@ export default function Dashboard() {
       />
 
       <TokenTrendChart
-        key={`trend|${granularity}-${groupBy}-${project ?? "all"}`}
+        key={`trend|${granularity}-${groupBy}-${range?.from ?? ""}-${range?.to ?? ""}-${project ?? "all"}`}
         granularity={granularity}
         groupBy={groupBy}
         project={project}
+        from={range?.from}
+        to={range?.to}
         onGroupBy={(g) => setFilterParam(GROUP_PARAM, g)}
         onSelectDay={(d) => {
           if (granularity !== "all") togglePeriod(d, granularity);
@@ -344,7 +330,7 @@ export default function Dashboard() {
       />
 
       <TokenShareChart
-        key={`share|${granularity}-${period ?? "all"}-${project ?? "all"}`}
+        key={`share|${granularity}-${range?.from ?? "all"}-${range?.to ?? ""}-${project ?? "all"}`}
         granularity={granularity}
         project={project}
         from={range?.from}
@@ -358,7 +344,7 @@ export default function Dashboard() {
           keinen „all“-Bucket darstellen; die 24-Wochen-Kappe bleibt also
           auch bei gran=all aktiv (Audit-Runde 4, Gap 3). */}
       <HeatmapCard
-        key={`heatmap|${period ?? "all"}-${project ?? "all"}`}
+        key={`heatmap|${range?.from ?? "all"}-${range?.to ?? ""}-${project ?? "all"}`}
         project={project}
         from={range?.from}
         to={range?.to}
@@ -593,17 +579,21 @@ function TokenTrendChart({
   granularity,
   groupBy,
   project,
+  from,
+  to,
   onGroupBy,
   onSelectDay,
 }: {
   granularity: Granularity;
   groupBy: GroupBy;
   project?: string;
+  from?: string;
+  to?: string;
   onGroupBy: (g: GroupBy) => void;
   onSelectDay: (day: string) => void;
 }) {
   const api = usePoll((signal) =>
-    getTimeseries(granularity, groupBy, signal, { project }),
+    getTimeseries(granularity, groupBy, signal, { project, from, to }),
   );
   // "all" ist ein Pseudo-Bucket ohne reales Datum → kein Drilldown.
   const canDrillDown = granularity !== "all";

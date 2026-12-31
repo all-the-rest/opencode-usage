@@ -9,7 +9,8 @@ import { Suspense } from "react";
 import { Link, NavLink, Outlet, useSearchParams } from "react-router";
 import { getMeta, usePoll } from "../lib/api";
 import { setLang, t, useLang, type Lang } from "../lib/i18n";
-import ProjectFilterBar from "./ProjectFilterBar";
+import ProjectFilterBar, { PROJECT_PARAM } from "./ProjectFilterBar";
+import { PERIOD_PARAMS } from "../lib/period";
 
 const NAV_ITEMS: { to: string; key: Parameters<typeof t>[0]; end?: boolean }[] = [
   { to: "/", key: "navDashboard", end: true },
@@ -25,10 +26,10 @@ function navClass({ isActive }: { isActive: boolean }): string {
 
 function NavItems() {
   const [searchParams] = useSearchParams();
-  // Preserve the global filters (period / pperiod / project) across navigation so
+  // Preserve the global filters (period contract + project) across navigation so
   // a drill-down set on one page stays active on every other page.
   const keep = new URLSearchParams();
-  for (const k of ["period", "pperiod", "project"]) {
+  for (const k of [...PERIOD_PARAMS, PROJECT_PARAM]) {
     const v = searchParams.get(k);
     if (v != null) keep.set(k, v);
   }
@@ -150,7 +151,7 @@ function Footer() {
       <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
         <span>{syncText}</span>
         {meta.data?.sourceDb && (
-          <span>· {t("footerSource", { source: meta.data.sourceDb })}</span>
+          <span className="min-w-0 break-all">· {t("footerSource", { source: meta.data.sourceDb })}</span>
         )}
         {meta.error && <span className="text-error">· {t("stateError")}</span>}
       </div>

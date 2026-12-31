@@ -39,6 +39,15 @@ import {
   type ShareTheme,
 } from "./share";
 import { detectManufacturer } from "../src/lib/manufacturers";
+import { isDateString } from "../src/lib/period";
+import { readRange } from "./dateRange";
+import {
+  buildCacheGroups,
+  buildCacheTrend,
+  isValidCacheGroupBy,
+  makeCacheGroupResolver,
+  toCacheGroupRows,
+} from "./cacheGroups";
 import type {
   Summary,
   TimeseriesPoint,
@@ -91,24 +100,6 @@ function projectFilter(
   };
 }
 
-/**
- * Optional date-range query params (from/to, YYYY-MM-DD, local time). Returns
- * `ok: false` when only one is present or the format is invalid — callers then
- * respond 400. `hasRange` is true only when BOTH bounds are valid.
- */
-function readRange(c: Context): {
-  from: string | null;
-  to: string | null;
-  ok: boolean;
-} {
-  const from = c.req.query("from");
-  const to = c.req.query("to");
-  const ok =
-    (from == null || /^\d{4}-\d{2}-\d{2}$/.test(from)) &&
-    (to == null || /^\d{4}-\d{2}-\d{2}$/.test(to));
-  return { from: from ?? null, to: to ?? null, ok };
-}
-
 // ---------------------------------------------------------------------------
 // GET /api/stats/summary
 // ---------------------------------------------------------------------------
@@ -124,26 +115,20 @@ interface SummaryRow {
   sessionCount: number | null;
 }
 
-function validateDate(v: string | undefined): v is string {
-  return v != null && /^\d{4}-\d{2}-\d{2}$/.test(v);
-}
-
 app.get("/api/stats/summary", (c) =>
   handleApi(c, (db) => {
     const { sql, params } = projectFilter(c.req.query("project"));
 
-    // Optional range (YYYY-MM-DD, local time). Used by the dashboard KPIs to
-    // scope to the current month. Without both params the result is all-time.
-    const from = c.req.query("from");
-    const to = c.req.query("to");
-    if ((from != null || to != null) && (!validateDate(from) || !validateDate(to))) {
-      return c.json({ error: "invalid from/to, expected YYYY-MM-DD" }, 400);
-    }
-    const hasRange = from != null && to != null;
+    // Optional range (YYYY-MM-DD, local time = readRange contract). Used by
+    // the dashboard KPIs to scope to the current month. Without both params
+    // the result is all-time; an incomplete/invalid pair is a 400.
+    const r = readRange(c);
+    if (!r.ok) return c.json({ error: "invalid from/to, expected YYYY-MM-DD" }, 400);
+    const hasRange = r.range != null;
     const rangeSql = hasRange
       ? " AND date(m.time_created / 1000, 'unixepoch', 'localtime') BETWEEN ? AND ?"
       : "";
-    const rangeParams = hasRange ? [from!, to!] : [];
+    const rangeParams = hasRange ? [r.range!.from, r.range!.to] : [];
 
     const row = (
       sql
@@ -273,9 +258,9 @@ app.get("/api/stats/timeseries", (c) =>
     const { sql, params } = projectFilter(c.req.query("project"));
     const r = readRange(c);
     if (!r.ok) return c.json({ error: "invalid from/to, expected YYYY-MM-DD" }, 400);
-    const hasRange = r.from != null && r.to != null;
+    const hasRange = r.range != null;
     const rangeSql = hasRange ? " AND day BETWEEN ? AND ?" : "";
-    const rangeParams = hasRange ? [r.from!, r.to!] : [];
+    const rangeParams = hasRange ? [r.range!.from, r.range!.to] : [];
     const rows = db
       .prepare(
         `SELECT day, provider_id, model_id, msg_count, input_tokens,
@@ -315,7 +300,7 @@ app.get("/api/stats/timeseries", (c) =>
     const points = Array.from(acc.values()).sort((a, b) =>
       a.day === b.day ? a.key.localeCompare(b.key) : a.day.localeCompare(b.day),
     );
-    const filled = fillMissingBuckets(points, granularity, groupBy, hasRange ? { from: r.from!, to: r.to! } : null);
+    const filled = fillMissingBuckets(points, granularity, groupBy, r.range);
     const response: TimeseriesResponse = { points: filled };
     return c.json(response);
   }),
@@ -397,7 +382,7 @@ function expectedBucketsForRange(
   to: string,
   granularity: Granularity,
 ): string[] {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return [];
+  if (!isDateString(from) || !isDateString(to)) return [];
   if (from > to) return [];
   const out: string[] = [];
   const seen = new Set<string>();
@@ -485,9 +470,9 @@ app.get("/api/stats/models", (c) =>
     const { sql, params } = projectFilter(c.req.query("project"));
     const r = readRange(c);
     if (!r.ok) return c.json({ error: "invalid from/to, expected YYYY-MM-DD" }, 400);
-    const hasRange = r.from != null && r.to != null;
+    const hasRange = r.range != null;
     const rangeSql = hasRange ? " AND day BETWEEN ? AND ?" : "";
-    const rangeParams = hasRange ? [r.from!, r.to!] : [];
+    const rangeParams = hasRange ? [r.range!.from, r.range!.to] : [];
     const rows = db
       .prepare(
         `SELECT provider_id, model_id,
@@ -534,70 +519,78 @@ app.get("/api/stats/models", (c) =>
 
 // Weighted cache hit rates. Ratios are calculated from aggregated token sums,
 // never by averaging per-message or per-model percentages.
+//
+// Both cache endpoints share ONE group resolver (makeCacheGroupResolver), so
+// a group key in /cache-groups is always the same key in /cache-trend:
+//   model    -> "providerId/modelId", label "Provider / Model"
+//   provider -> providerId,           label provider display name
+//   family   -> familyKey(...) (the established timeseries family grouping),
+//               label = that family key
+// The resolver caches model metadata per request: a model appearing on many
+// days is resolved once, not once per day row. No cross-request cache —
+// stats.db changes under the watcher, so per-request is the safe bound.
+
 app.get("/api/stats/cache-groups", (c) =>
   handleApi(c, (db) => {
     const groupBy = c.req.query("groupBy") as CacheGroupBy | undefined;
-    if (!groupBy || !["model", "provider", "family"].includes(groupBy))
+    if (!isValidCacheGroupBy(groupBy))
       return c.json({ error: "groupBy must be model, provider or family" }, 400);
     const { sql, params } = projectFilter(c.req.query("project"));
     const r = readRange(c);
     if (!r.ok) return c.json({ error: "invalid from/to, expected YYYY-MM-DD" }, 400);
-    const hasRange = r.from != null && r.to != null;
-    const rangeSql = hasRange ? " AND day BETWEEN ? AND ?" : "";
+    const rangeSql = r.range ? " AND day BETWEEN ? AND ?" : "";
     const rows = db.prepare(
       `SELECT provider_id, model_id, SUM(msg_count) AS messageCount,
               SUM(input_tokens) AS inputTokens, SUM(cache_read) AS cacheReadTokens,
               SUM(cache_write) AS cacheWriteTokens
        FROM daily_agg WHERE 1=1${sql}${rangeSql}
        GROUP BY provider_id, model_id`,
-    ).all(...params, ...(hasRange ? [r.from!, r.to!] : [])) as Array<{
+    ).all(...params, ...(r.range ? [r.range.from, r.range.to] : [])) as Array<{
       provider_id: string; model_id: string; messageCount: number;
       inputTokens: number; cacheReadTokens: number; cacheWriteTokens: number;
     }>;
-    const grouped = new Map<string, {
-      label: string; messageCount: number; inputTokens: number;
-      cacheReadTokens: number; cacheWriteTokens: number;
-    }>();
-    for (const row of rows) {
-      const meta = resolveModelMeta(row.provider_id, row.model_id);
-      const key = groupBy === "model" ? `${row.provider_id}/${row.model_id}`
-        : groupBy === "provider" ? row.provider_id : meta.family ?? "unknown";
-      const label = groupBy === "model" ? `${meta.providerName} / ${meta.modelName}`
-        : groupBy === "provider" ? meta.providerName : meta.family ?? "Unknown";
-      const item = grouped.get(key) ?? {
-        label, messageCount: 0, inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0,
-      };
-      item.messageCount += num(row.messageCount);
-      item.inputTokens += num(row.inputTokens);
-      item.cacheReadTokens += num(row.cacheReadTokens);
-      item.cacheWriteTokens += num(row.cacheWriteTokens);
-      grouped.set(key, item);
-    }
-    return c.json([...grouped].map(([key, item]) => ({
-      key, ...item,
-      hitRate: cacheHitRatio(item.inputTokens, item.cacheReadTokens, item.cacheWriteTokens),
-    })).sort((a, b) => b.hitRate - a.hitRate));
+    const groups = toCacheGroupRows(
+      buildCacheGroups(rows, makeCacheGroupResolver(groupBy)),
+    );
+    return c.json(groups.sort((a, b) => b.cacheHitRatio - a.cacheHitRatio));
   }),
 );
 
 app.get("/api/stats/cache-trend", (c) =>
   handleApi(c, (db) => {
+    const rawGroupBy = c.req.query("groupBy");
+    if (!isValidCacheGroupBy(rawGroupBy)) {
+      return c.json({ error: "groupBy must be model, provider or family" }, 400);
+    }
+    const groupBy = rawGroupBy;
     const { sql, params } = projectFilter(c.req.query("project"));
     const r = readRange(c);
     if (!r.ok) return c.json({ error: "invalid from/to, expected YYYY-MM-DD" }, 400);
-    const rangeSql = r.from && r.to ? " AND day BETWEEN ? AND ?" : "";
+    // Bounded response (see server/cacheGroups.ts): no `series` param returns
+    // the top-K groups by volume (default 5) plus the per-day total;
+    // ?series=<key> repeated returns exactly those groups (empty value =
+    // explicit none), capped at CACHE_TREND_MAX_SERIES by volume.
+    const series = c.req.queries("series");
+    const rawLimit = c.req.query("limit");
+    const parsedLimit = rawLimit != null ? Number(rawLimit) : NaN;
+    const limit = Number.isFinite(parsedLimit) ? parsedLimit : undefined;
+    const rangeSql = r.range ? " AND day BETWEEN ? AND ?" : "";
     const rows = db.prepare(
-      `SELECT day, SUM(msg_count) AS messageCount, SUM(input_tokens) AS inputTokens,
+      `SELECT day, provider_id, model_id,
+              SUM(msg_count) AS messageCount, SUM(input_tokens) AS inputTokens,
               SUM(cache_read) AS cacheReadTokens, SUM(cache_write) AS cacheWriteTokens
-       FROM daily_agg WHERE 1=1${sql}${rangeSql} GROUP BY day ORDER BY day`,
-    ).all(...params, ...(r.from && r.to ? [r.from, r.to] : [])) as Array<{
-      day: string; messageCount: number; inputTokens: number;
+       FROM daily_agg WHERE 1=1${sql}${rangeSql}
+       GROUP BY day, provider_id, model_id ORDER BY day`,
+    ).all(...params, ...(r.range ? [r.range.from, r.range.to] : [])) as Array<{
+      day: string; provider_id: string; model_id: string;
+      messageCount: number; inputTokens: number;
       cacheReadTokens: number; cacheWriteTokens: number;
     }>;
-    return c.json(rows.map((row) => ({
-      ...row,
-      hitRate: cacheHitRatio(num(row.inputTokens), num(row.cacheReadTokens), num(row.cacheWriteTokens)),
-    })));
+    const points = buildCacheTrend(rows, makeCacheGroupResolver(groupBy), {
+      selectedKeys: series ?? null,
+      limit,
+    });
+    return c.json(points);
   }),
 );
 
@@ -610,11 +603,11 @@ app.get("/api/stats/projects", (c) =>
     const { sql, params } = projectFilter(c.req.query("project"));
     const r = readRange(c);
     if (!r.ok) return c.json({ error: "invalid from/to, expected YYYY-MM-DD" }, 400);
-    const hasRange = r.from != null && r.to != null;
+    const hasRange = r.range != null;
     const rangeSql = hasRange
       ? " AND date(time_updated / 1000, 'unixepoch', 'localtime') BETWEEN ? AND ?"
       : "";
-    const rangeParams = hasRange ? [r.from!, r.to!] : [];
+    const rangeParams = hasRange ? [r.range!.from, r.range!.to] : [];
     const rows = db
       .prepare(
         `SELECT directory,
@@ -710,11 +703,11 @@ app.get("/api/stats/sessions", (c) =>
     const { sql, params } = projectFilter(c.req.query("project"));
     const r = readRange(c);
     if (!r.ok) return c.json({ error: "invalid from/to, expected YYYY-MM-DD" }, 400);
-    const hasRange = r.from != null && r.to != null;
+    const hasRange = r.range != null;
     const rangeSql = hasRange
       ? " AND date(time_updated / 1000, 'unixepoch', 'localtime') BETWEEN ? AND ?"
       : "";
-    const rangeParams = hasRange ? [r.from!, r.to!] : [];
+    const rangeParams = hasRange ? [r.range!.from, r.range!.to] : [];
     const sortRaw = c.req.query("sort");
     const orderCol =
       SESSION_SORT_COLUMNS[sortRaw ?? "recent"] ?? SESSION_SORT_COLUMNS.recent;
@@ -819,11 +812,11 @@ app.get("/api/stats/cache-analysis", (c) =>
     const { sql: pSql, params: pParams } = projectFilter(c.req.query("project"));
     const r = readRange(c);
     if (!r.ok) return c.json({ error: "invalid from/to, expected YYYY-MM-DD" }, 400);
-    const hasRange = r.from != null && r.to != null;
+    const hasRange = r.range != null;
     const rangeSql = hasRange
       ? " AND date(time_updated / 1000, 'unixepoch', 'localtime') BETWEEN ? AND ?"
       : "";
-    const rangeParams = hasRange ? [r.from!, r.to!] : [];
+    const rangeParams = hasRange ? [r.range!.from, r.range!.to] : [];
     const rows = db
       .prepare(
         `SELECT session_id, title, msg_count, input_tokens, output_tokens,
@@ -881,9 +874,9 @@ app.get("/api/stats/heatmap", (c) =>
     const { sql, params } = projectFilter(c.req.query("project"));
     const r = readRange(c);
     if (!r.ok) return c.json({ error: "invalid from/to, expected YYYY-MM-DD" }, 400);
-    const hasRange = r.from != null && r.to != null;
+    const hasRange = r.range != null;
     const rangeSql = hasRange ? " AND day BETWEEN ? AND ?" : "";
-    const rangeParams = hasRange ? [r.from!, r.to!] : [];
+    const rangeParams = hasRange ? [r.range!.from, r.range!.to] : [];
     const rows = db
       .prepare(
         `SELECT day, hour, msg_count FROM hourly_agg
@@ -947,7 +940,7 @@ interface DayAggRow {
 app.get("/api/stats/day/:date", (c) =>
   handleApi(c, (db) => {
     const date = c.req.param("date");
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    if (!isDateString(date)) {
       return c.json({ error: "invalid date, expected YYYY-MM-DD" }, 400);
     }
     const { sql, params } = projectFilter(c.req.query("project"));
@@ -1092,13 +1085,14 @@ interface RangeAggRow {
 
 app.get("/api/stats/range", (c) =>
   handleApi(c, (db) => {
-    const r = readRange(c);
-    if (!r.ok) {
+    const rangeRead = readRange(c);
+    if (!rangeRead.ok) {
       return c.json({ error: "invalid from/to, expected YYYY-MM-DD" }, 400);
     }
-    if (!r.from || !r.to) {
+    if (!rangeRead.range) {
       return c.json({ error: "from and to are required" }, 400);
     }
+    const r = rangeRead.range;
     const { sql, params } = projectFilter(c.req.query("project"));
 
     const rows = db

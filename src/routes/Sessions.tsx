@@ -44,8 +44,7 @@ import {
 import { t, useLang, type Lang, type TranslationKey } from "../lib/i18n";
 import { AsyncState, EmptyState } from "../components/Async";
 import { ChartCard } from "../components/ChartCard";
-import { readPeriodParam } from "../components/ProjectFilterBar";
-import { periodRange } from "../lib/period";
+import { periodRange, readPeriodParam } from "../lib/period";
 
 const PAGE = 50;
 
@@ -58,7 +57,7 @@ export default function Sessions() {
   // Global period filter (set via the trend chart); scopes sessions + cache. Null
   // = no period filter (full history).
   const period = readPeriodParam(searchParams);
-  const range = period ? periodRange(period.start, period.unit) : null;
+  const range = period ? periodRange(period) : null;
 
   const [offset, setOffset] = useState(0);
   const [sort, setSort] = useState<SessionSort>("recent");
@@ -66,10 +65,11 @@ export default function Sessions() {
   const [filter, setFilter] = useState("");
   const [minMessages, setMinMessages] = useState(20);
 
-  // Back to page 1 whenever the project scope or period changes.
+  // Back to page 1 whenever the project scope or period range changes —
+  // including a range whose end (periodEnd) changes while start/unit stay put.
   useEffect(() => {
     setOffset(0);
-  }, [project, period?.start, period?.unit]);
+  }, [project, range?.from, range?.to]);
 
   const clearProject = () =>
     setSearchParams(
