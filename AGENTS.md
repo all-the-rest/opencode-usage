@@ -47,7 +47,7 @@ Reihenfolge sync → Preflight → Delta-Archiv → Delete (Archiv je Cutoff-Mon
   mit `NODE_ENV=production`
 - `pnpm prune-source` – Retention/Prune der Quell-DB, siehe Zweck (ohne `--yes` nur Bericht)
 - `pnpm test:prune` – Retention-Fixture-Tests (8 Szenarien): NUR synthetische Fixtures in einem
-  frischen OS-Temp-Verzeichnis, berührt NIEMALS die echte opencode.db oder `data/stats.db`
+  frischen OS-Temp-Verzeichnis, berührt NIEMALS die echte opencode.db oder `data/stats.db`; `pnpm test:contract` – Node/tsx-Vertragstests (Cache-Ratio, Familien, Perioden/Property, Cache-Gruppen/Trend, Datumsbereich), läuft in CI
 - `pnpm test:screenshots` – Playwright-Screenshots (`tests/screenshots/`); nur lokal, nicht in CI.
   Browser und zwei Frontends nötig: `SCREENSHOT_FILLED_URL` (Standard `http://localhost:3712`)
   und `SCREENSHOT_EMPTY_URL` (leere Test-DB, `http://localhost:3713`); `dev:all` allein reicht nicht.
@@ -63,8 +63,8 @@ wenn eine Datei daraus gelesen wird); diese Datei gilt fürs ganze Repo.
 
 Ein Plan in `docs/plans/` beginnt mit `**Status:** Plan | In Arbeit | Done | Empfehlung, nicht implementiert`.
 
-CI (`.github/workflows/ci.yml`) führt `pnpm typecheck`, `pnpm build` und `pnpm test:prune`
-aus; dies sind CI-Checks, keine zusätzlichen Pre-Commit-Pflichten. Die kanonischen
+CI (`.github/workflows/ci.yml`) führt `pnpm typecheck`, `pnpm build`, `pnpm test:prune`
+und `pnpm test:contract` aus; dies sind CI-Checks, keine zusätzlichen Pre-Commit-Pflichten. Die kanonischen
 Agent-Regeln laufen über `ratchet` (Preset `agent-rules`, Workflow `agent-gates.yml`,
 validate/fast/`--no-ratchet`). Vor jedem Commit ist nur `ratchet check`
 verpflichtend; CI führt den Check ebenfalls aus.
